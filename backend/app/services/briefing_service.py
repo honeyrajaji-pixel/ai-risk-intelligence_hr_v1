@@ -16,10 +16,10 @@ from app.services.region_filter import apply_region_filter
 logger = structlog.get_logger()
 
 
-def generate_intelligence_brief(db: Session, region: str | None = None, domain: str | None = None) -> dict:
+def generate_intelligence_brief(db: Session, region: str | None = None, domain: str | None = None, days: int = 7) -> dict:
     """Generate an intelligence brief with clustering, trends, and narrative."""
     now = datetime.now(timezone.utc)
-    week_ago = now - timedelta(days=7)
+    week_ago = now - timedelta(days=days)
 
     # 1. Get recent risks (last 7 days)
     query = (
@@ -42,13 +42,13 @@ def generate_intelligence_brief(db: Session, region: str | None = None, domain: 
     clusters = _cluster_risks(risks)
 
     # 4. Compute trends
-    trends = _compute_trends(db, region=region)
+    trends = _compute_trends(db, region=region, days=days)
 
     # 5. Generate narrative (story-driven)
-    narrative = _generate_narrative(risks, clusters, trends, region, alert_count)
+    narrative = _generate_narrative(risks, clusters, trends, region, alert_count, days)
 
     # 6. Generate action items
-    actions = _generate_actions(clusters, trends, alert_count)
+    actions = _generate_actions(clusters, trends, alert_count, days)
 
     # 7. Domain variable impact summary (when domain is selected)
     domain_variable_summary = []
@@ -284,11 +284,11 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
 
 # ── Trends ────────────────────────────────────────────────────────
 
-def _compute_trends(db: Session, region: str | None = None) -> dict:
-    """Compare this week's category counts vs last week's."""
+def _compute_trends(db: Session, region: str | None = None, days: int = 7) -> dict:
+    """Compare this period's category counts vs the previous period."""
     now = datetime.now(timezone.utc)
-    this_week_start = now - timedelta(days=7)
-    last_week_start = now - timedelta(days=14)
+    this_week_start = now - timedelta(days=days)
+    last_week_start = now - timedelta(days=days * 2)
 
     def count_by_category(start: datetime, end: datetime) -> dict[str, int]:
         effective_date = func.coalesce(RiskItem.published_at, RiskItem.created_at)
@@ -334,13 +334,15 @@ def _generate_narrative(
     trends: dict,
     region: str | None,
     alert_count: int,
+    days: int = 7,
 ) -> str:
     """Generate a story-driven narrative, not just stats."""
     region_label = f" ({region})" if region else ""
     total = len(risks)
+    period = f"past {days} days" if days != 1 else "past 24 hours"
 
     if total == 0:
-        return f"No significant risks detected in the past 7 days{region_label}. All monitored categories are stable."
+        return f"No significant risks detected in the {period}{region_label}. All monitored categories are stable."
 
     # Category breakdown
     cat_counts: dict[str, int] = {}
@@ -366,7 +368,7 @@ def _generate_narrative(
     # Opening: overall picture
     parts.append(
         f"**Weekly Risk Intelligence Brief{region_label}**\n\n"
-        f"Over the past 7 days, the platform identified **{total} risks** across "
+        f"Over the {period}, the platform identified **{total} risks** across "
         f"**{len(clusters)} threat clusters**. Average severity stands at **{avg_sev}/10** "
         f"with **{critical_count} critical-severity items** requiring immediate attention"
         f"{f' and **{alert_count} critical alerts** generated' if alert_count > 0 else ''}."
@@ -408,8 +410,10 @@ def _generate_actions(
     clusters: list[dict],
     trends: dict,
     alert_count: int,
+    days: int = 7,
 ) -> list[dict]:
     """Generate prioritised, specific action items."""
+    period = f"past {days} days" if days != 1 else "past 24 hours"
     actions: list[dict] = []
 
     # Action 1-3: From top clusters
@@ -477,7 +481,7 @@ def _generate_actions(
         actions.append({
             "urgency": "REVIEW" if alert_count < 5 else "URGENT",
             "text": (
-                f"Triage {alert_count} critical alert(s) from the past 7 days. "
+                f"Triage {alert_count} critical alert(s) from the {period}. "
                 f"Ensure all are acknowledged and assigned for investigation."
             ),
             "category": "alerts",

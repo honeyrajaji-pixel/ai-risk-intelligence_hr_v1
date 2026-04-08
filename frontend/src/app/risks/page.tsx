@@ -309,7 +309,7 @@ export default function RisksPage() {
                       </p>
 
                       <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                        <span>{formatDateTime(risk.created_at)}</span>
+                        <span>{formatDateTime(risk.published_at || risk.created_at)}</span>
                         {risk.regions_json?.length ? (
                           <>
                             <span>·</span>

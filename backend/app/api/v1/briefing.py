@@ -1,7 +1,7 @@
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -103,11 +103,11 @@ async def latest_brief(region: str | None = None, domain: str | None = None, db:
 
 
 @router.post("/generate")
-async def generate_brief(region: str | None = None, domain: str | None = None):
+async def generate_brief(region: str | None = None, domain: str | None = None, days: int = Query(7, ge=1, le=90)):
     """Manually trigger intelligence brief generation (runs synchronously)."""
     sync_db = SyncSessionLocal()
     try:
-        result = generate_intelligence_brief(sync_db, region=region, domain=domain)
+        result = generate_intelligence_brief(sync_db, region=region, domain=domain, days=max(1, min(days, 90)))
         return {"message": "Brief generated successfully", **result}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Brief generation failed: {str(e)}")

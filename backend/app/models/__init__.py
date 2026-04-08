@@ -12,6 +12,9 @@ from app.models.notification import Notification, NotificationType
 from app.models.intelligence_brief import IntelligenceBrief
 from app.models.watchlist import Watchlist
 from app.models.domain import Domain, DomainMicroVariable
+from app.models.kri_threshold import KRIThreshold
+from app.models.regulation import Regulation
+from app.models.scenario import Scenario
 
 __all__ = [
     "Base", "TimestampMixin",
@@ -29,4 +32,7 @@ __all__ = [
     "Watchlist",
     "Domain",
     "DomainMicroVariable",
+    "KRIThreshold",
+    "Regulation",
+    "Scenario",
 ]

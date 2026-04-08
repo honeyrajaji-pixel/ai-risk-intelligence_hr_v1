@@ -9,6 +9,7 @@ import {
   Bell,
   Network,
   Eye,
+  Gauge,
   Radio,
   Activity,
   Upload,
@@ -19,6 +20,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Settings,
+  FlaskConical,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -28,6 +30,8 @@ const navigation = [
   { name: "Alerts", href: "/alerts", icon: Bell },
   { name: "Graph", href: "/graph", icon: Network },
   { name: "Watchlist", href: "/watchlist", icon: Eye },
+  { name: "Risk Appetite", href: "/risk-appetite", icon: Gauge },
+  { name: "Scenarios", href: "/scenarios", icon: FlaskConical },
   { name: "Signals", href: "/signals", icon: Radio },
   { name: "Sources", href: "/sources", icon: Rss },
   { name: "Pipeline", href: "/pipeline", icon: Activity },

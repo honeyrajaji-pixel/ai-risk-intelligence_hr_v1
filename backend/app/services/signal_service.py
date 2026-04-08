@@ -4,6 +4,7 @@ import json
 import structlog
 from uuid import uuid4
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.signal import RawSignal
@@ -70,6 +71,20 @@ def persist_orchestrator_result(
 
     db.add(risk_item)
     db.flush()
+
+    # Match regulations based on category/subcategory
+    from app.models.regulation import Regulation
+    try:
+        regs = db.execute(select(Regulation).where(Regulation.is_active == True)).scalars().all()
+        matched_codes = []
+        for reg in regs:
+            cats = reg.applicable_categories or []
+            subcats = reg.applicable_subcategories or []
+            if category_str in cats or (final_risk_item.get("subcategory") and final_risk_item.get("subcategory") in subcats):
+                matched_codes.append(reg.code)
+        risk_item.regulations_json = matched_codes if matched_codes else None
+    except Exception as reg_err:
+        logger.warning("regulation_matching_failed", error=str(reg_err))
 
     # 2. Create Alert if needed
     alert_created = False

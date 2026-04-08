@@ -5,9 +5,12 @@ from alembic import context
 
 from app.models.base import Base
 # Import all models so they're registered with Base.metadata
-from app.models import (
+from app.models import (  # noqa: F401
     RawSignal, RiskItem, Alert, Entity, DataSource, DailyDigest,
     CopilotConversation, CopilotMessage, PipelineJob,
+    SystemConfig, Notification, IntelligenceBrief, Watchlist,
+    RiskSubcategory, Domain, DomainMicroVariable, KRIThreshold,
+    Regulation, Scenario,
 )
 
 config = context.config

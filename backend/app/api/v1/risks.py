@@ -38,6 +38,7 @@ def _serialize_risk(risk: RiskItem, *, detail: bool = False) -> dict:
         "agent_used": risk.agent_used,
         "created_at": str(risk.created_at) if risk.created_at else None,
         "published_at": str(risk.published_at) if risk.published_at else None,
+        "regulations_json": risk.regulations_json,
     }
 
     if risk.raw_signal:

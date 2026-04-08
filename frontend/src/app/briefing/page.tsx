@@ -371,6 +371,8 @@ export default function BriefingPage() {
     briefDate,
     totalRisks,
     criticalRisks,
+    days,
+    setDays,
     loading,
     generating,
     error,
@@ -446,6 +448,35 @@ export default function BriefingPage() {
           <RefreshCw className={`h-4 w-4 ${generating ? "animate-spin" : ""}`} />
           {generating ? "Generating..." : "Regenerate"}
         </button>
+      </div>
+
+      {/* ── Timeframe Selector ──────────────────────────── */}
+      <div className="flex items-center gap-2">
+        <span className="text-xs text-muted-foreground">Timeframe:</span>
+        <div className="flex rounded-lg border border-border overflow-hidden">
+          {[
+            { label: "24h", value: 1 },
+            { label: "7 Days", value: 7 },
+            { label: "14 Days", value: 14 },
+            { label: "30 Days", value: 30 },
+            { label: "90 Days", value: 90 },
+          ].map((opt) => (
+            <button
+              key={opt.value}
+              onClick={() => { setDays(opt.value); }}
+              className={`px-3 py-1 text-xs font-medium transition-colors ${
+                days === opt.value
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-[10px] text-muted-foreground ml-1">
+          (click Regenerate to apply)
+        </span>
       </div>
 
       {/* ── Quick Stats ─────────────────────────────────── */}

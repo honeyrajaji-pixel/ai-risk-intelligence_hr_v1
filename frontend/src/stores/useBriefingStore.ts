@@ -56,14 +56,16 @@ interface BriefingState {
   briefDate: string | null;
   totalRisks: number;
   criticalRisks: number;
+  days: number;
   loading: boolean;
   generating: boolean;
   error: string | null;
+  setDays: (days: number) => void;
   fetchLatest: () => Promise<void>;
   generate: () => Promise<void>;
 }
 
-export const useBriefingStore = create<BriefingState>((set) => ({
+export const useBriefingStore = create<BriefingState>((set, get) => ({
   narrative: null,
   clusters: [],
   trends: null,
@@ -72,9 +74,12 @@ export const useBriefingStore = create<BriefingState>((set) => ({
   briefDate: null,
   totalRisks: 0,
   criticalRisks: 0,
+  days: 7,
   loading: false,
   generating: false,
   error: null,
+
+  setDays: (days: number) => set({ days }),
 
   fetchLatest: async () => {
     set({ loading: true, error: null });
@@ -104,9 +109,11 @@ export const useBriefingStore = create<BriefingState>((set) => ({
     set({ generating: true, error: null });
     try {
       const { selectedRegions, selectedDomain } = useContextStore.getState();
-      const params: Record<string, string> = {};
+      const { days } = get();
+      const params: Record<string, any> = {};
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
       if (selectedDomain) params.domain = selectedDomain;
+      params.days = days;
       const { data } = await api.post("/briefing/generate", null, { params });
       set({
         narrative: data.narrative,

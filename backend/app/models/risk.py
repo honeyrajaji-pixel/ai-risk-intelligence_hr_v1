@@ -60,5 +60,6 @@ class RiskItem(Base, TimestampMixin):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     domain_scores_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     domain_impacts_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    regulations_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     raw_signal = relationship("RawSignal", lazy="selectin")

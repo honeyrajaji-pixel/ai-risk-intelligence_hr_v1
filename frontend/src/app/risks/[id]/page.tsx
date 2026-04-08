@@ -252,7 +252,10 @@ export default function RiskDetailPage() {
               )}
               <span className="text-muted-foreground/50">|</span>
               <Clock className="h-3.5 w-3.5" />
-              <span>{formatDateTime(risk.created_at)}</span>
+              <span>{formatDateTime(risk.published_at || risk.created_at)}</span>
+              {risk.published_at && risk.published_at !== risk.created_at && (
+                <span className="text-[10px] text-muted-foreground/50">(ingested {formatDateTime(risk.created_at)})</span>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
