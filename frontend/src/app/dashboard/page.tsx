@@ -12,7 +12,7 @@ import BriefingSummaryWidget from "@/components/dashboard/BriefingSummaryWidget"
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
 
 export default function DashboardPage() {
-  const { summary, radarData, trendData, topRisks, themeData, loading, fetchAll } =
+  const { summary, radarData, trendData, topRisks, themeData, dateMode, setDateMode, loading, fetchAll } =
     useDashboardStore();
 
   useEffect(() => {
@@ -35,6 +35,32 @@ export default function DashboardPage() {
       <BriefingSummaryWidget />
 
       <CommandCenter />
+
+      <div className="flex items-center justify-end gap-1.5 -mb-4">
+        <span className="text-[10px] text-muted-foreground">Date by:</span>
+        <div className="flex rounded-md border border-border overflow-hidden">
+          <button
+            onClick={() => setDateMode("published")}
+            className={`px-2 py-0.5 text-[10px] font-medium transition-colors ${
+              dateMode === "published"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Published
+          </button>
+          <button
+            onClick={() => setDateMode("ingested")}
+            className={`px-2 py-0.5 text-[10px] font-medium transition-colors ${
+              dateMode === "ingested"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Ingested
+          </button>
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <RiskRadarChart data={radarData} />

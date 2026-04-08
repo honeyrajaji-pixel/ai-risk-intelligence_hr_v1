@@ -136,8 +136,35 @@ export default function RisksPage() {
           ))}
         </div>
 
+        {/* Date mode toggle */}
+        <div className="flex items-center gap-1.5 ml-auto">
+          <span className="text-[10px] text-muted-foreground">Date by:</span>
+          <div className="flex rounded-md border border-border overflow-hidden">
+            <button
+              onClick={() => setFilters({ date_mode: "published" })}
+              className={`px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                (filters.date_mode || "published") === "published"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Published
+            </button>
+            <button
+              onClick={() => setFilters({ date_mode: "ingested" })}
+              className={`px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                filters.date_mode === "ingested"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Ingested
+            </button>
+          </div>
+        </div>
+
         {/* Sort selector */}
-        <div className="flex items-center gap-1 ml-auto">
+        <div className="flex items-center gap-1">
           <span className="text-[10px] text-muted-foreground uppercase tracking-wider mr-1">Sort:</span>
           <select
             value={filters.sort || "recent"}

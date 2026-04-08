@@ -21,8 +21,10 @@ interface DashboardState {
   trendData: TrendDataPoint[];
   topRisks: any[];
   themeData: ThemeDataPoint[];
+  dateMode: "published" | "ingested";
   loading: boolean;
   error: string | null;
+  setDateMode: (mode: "published" | "ingested") => void;
   fetchSummary: () => Promise<void>;
   fetchRadar: () => Promise<void>;
   fetchTrends: () => Promise<void>;
@@ -31,14 +33,22 @@ interface DashboardState {
   fetchAll: () => Promise<void>;
 }
 
-export const useDashboardStore = create<DashboardState>((set) => ({
+export const useDashboardStore = create<DashboardState>((set, get) => ({
   summary: null,
   radarData: [],
   trendData: [],
   topRisks: [],
   themeData: [],
+  dateMode: "published",
   loading: false,
   error: null,
+
+  setDateMode: (mode) => {
+    set({ dateMode: mode });
+    // Refetch data with new date mode
+    const store = useDashboardStore.getState();
+    store.fetchAll();
+  },
 
   fetchSummary: async () => {
     try {
@@ -46,6 +56,7 @@ export const useDashboardStore = create<DashboardState>((set) => ({
       const { selectedRegions, selectedDomain } = useContextStore.getState();
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
       if (selectedDomain) params.domain = selectedDomain;
+      params.date_mode = get().dateMode;
       const { data } = await api.get("/dashboard/summary", { params });
       set({ summary: data });
     } catch (e: any) {
@@ -72,6 +83,7 @@ export const useDashboardStore = create<DashboardState>((set) => ({
       const { selectedRegions, selectedDomain } = useContextStore.getState();
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
       if (selectedDomain) params.domain = selectedDomain;
+      params.date_mode = get().dateMode;
       const { data } = await api.get("/dashboard/trends", { params });
       set({ trendData: data });
     } catch (e: any) {

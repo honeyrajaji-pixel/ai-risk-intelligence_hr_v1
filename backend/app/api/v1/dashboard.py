@@ -32,10 +32,11 @@ async def _set_cached(r: aioredis.Redis, key: str, data, ttl: int = CACHE_TTL):
 @router.get("/summary")
 async def dashboard_summary(
     region: str | None = None,
+    date_mode: str = Query("published", pattern="^(published|ingested)$"),
     db: AsyncSession = Depends(get_db),
     r: aioredis.Redis = Depends(get_redis),
 ):
-    cache_key = region_cache_key("dashboard:summary", region)
+    cache_key = region_cache_key(f"dashboard:summary:{date_mode}", region)
     cached = await _get_cached(r, cache_key)
     if cached:
         return cached
@@ -53,9 +54,14 @@ async def dashboard_summary(
     )
     critical_risks = (await db.execute(crit_q)).scalar()
 
+    today_date_col = (
+        func.coalesce(RiskItem.published_at, RiskItem.created_at)
+        if date_mode == "published"
+        else RiskItem.created_at
+    )
     today_q = apply_region_filter(
         select(func.count(RiskItem.id)).where(
-            func.coalesce(RiskItem.published_at, RiskItem.created_at) >= today_start
+            today_date_col >= today_start
         ),
         RiskItem, region
     )
@@ -174,10 +180,11 @@ async def heatmap_data(
 async def trends_data(
     days: int = Query(30, ge=7, le=90),
     region: str | None = None,
+    date_mode: str = Query("published", pattern="^(published|ingested)$"),
     db: AsyncSession = Depends(get_db),
     r: aioredis.Redis = Depends(get_redis),
 ):
-    cache_key = f"dashboard:trends:{days}"
+    cache_key = f"dashboard:trends:{days}:{date_mode}"
     if region:
         cache_key = region_cache_key(cache_key, region)
     cached = await _get_cached(r, cache_key)
@@ -185,7 +192,11 @@ async def trends_data(
         return cached
 
     since = datetime.now(timezone.utc) - timedelta(days=days)
-    effective_date = func.coalesce(RiskItem.published_at, RiskItem.created_at)
+    effective_date = (
+        func.coalesce(RiskItem.published_at, RiskItem.created_at)
+        if date_mode == "published"
+        else RiskItem.created_at
+    )
     query = (
         select(
             func.date(effective_date).label("date"),
