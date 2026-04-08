@@ -55,6 +55,7 @@ export interface RiskItem {
   source_signal?: SourceSignal | null;
   domain_scores_json?: Record<string, number> | null;
   domain_impacts_json?: Record<string, DomainImpact[]> | null;
+  published_at?: string | null;
   created_at: string;
 }
 

@@ -1,7 +1,8 @@
 import enum
+from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, Enum, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -56,6 +57,7 @@ class RiskItem(Base, TimestampMixin):
     processing_metadata: Mapped[dict | None] = mapped_column(JSON)
     qdrant_point_id: Mapped[str | None] = mapped_column(String(64))
     neo4j_node_id: Mapped[str | None] = mapped_column(String(64))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     domain_scores_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     domain_impacts_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 

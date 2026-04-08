@@ -54,7 +54,9 @@ async def dashboard_summary(
     critical_risks = (await db.execute(crit_q)).scalar()
 
     today_q = apply_region_filter(
-        select(func.count(RiskItem.id)).where(RiskItem.created_at >= today_start),
+        select(func.count(RiskItem.id)).where(
+            func.coalesce(RiskItem.published_at, RiskItem.created_at) >= today_start
+        ),
         RiskItem, region
     )
     risks_today = (await db.execute(today_q)).scalar()
@@ -183,18 +185,19 @@ async def trends_data(
         return cached
 
     since = datetime.now(timezone.utc) - timedelta(days=days)
+    effective_date = func.coalesce(RiskItem.published_at, RiskItem.created_at)
     query = (
         select(
-            func.date(RiskItem.created_at).label("date"),
+            func.date(effective_date).label("date"),
             RiskItem.category,
             func.count(RiskItem.id).label("count"),
             func.avg(RiskItem.severity).label("avg_severity"),
         )
-        .where(RiskItem.created_at >= since)
+        .where(effective_date >= since)
     )
     if region:
         query = apply_region_filter(query, RiskItem, region)
-    query = query.group_by(func.date(RiskItem.created_at), RiskItem.category).order_by(func.date(RiskItem.created_at))
+    query = query.group_by(func.date(effective_date), RiskItem.category).order_by(func.date(effective_date))
 
     result = await db.execute(query)
     data = [

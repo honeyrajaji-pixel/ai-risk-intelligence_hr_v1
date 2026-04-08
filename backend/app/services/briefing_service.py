@@ -24,7 +24,7 @@ def generate_intelligence_brief(db: Session, region: str | None = None, domain: 
     # 1. Get recent risks (last 7 days)
     query = (
         select(RiskItem)
-        .where(RiskItem.created_at >= week_ago)
+        .where(func.coalesce(RiskItem.published_at, RiskItem.created_at) >= week_ago)
         .order_by(desc(RiskItem.severity))
     )
     if region:
@@ -291,9 +291,10 @@ def _compute_trends(db: Session, region: str | None = None) -> dict:
     last_week_start = now - timedelta(days=14)
 
     def count_by_category(start: datetime, end: datetime) -> dict[str, int]:
+        effective_date = func.coalesce(RiskItem.published_at, RiskItem.created_at)
         query = (
             select(RiskItem.category, func.count(RiskItem.id))
-            .where(RiskItem.created_at >= start, RiskItem.created_at < end)
+            .where(effective_date >= start, effective_date < end)
             .group_by(RiskItem.category)
         )
         if region:

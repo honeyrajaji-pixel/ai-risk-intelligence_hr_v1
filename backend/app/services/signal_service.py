@@ -40,9 +40,12 @@ def persist_orchestrator_result(
         for e in entities
     ] if entities else []
 
+    raw_signal = db.get(RawSignal, raw_signal_id)
+
     risk_item = RiskItem(
         id=uuid4(),
         raw_signal_id=raw_signal_id,
+        published_at=raw_signal.published_at if raw_signal else None,
         category=category,
         subcategory=final_risk_item.get("subcategory"),
         tags_json=final_risk_item.get("tags", []),
