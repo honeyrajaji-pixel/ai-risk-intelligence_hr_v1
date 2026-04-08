@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { Globe, X, Plus, ChevronDown } from "lucide-react";
+import { Globe, X, Plus, ChevronDown, Building2 } from "lucide-react";
 import { useContextStore } from "@/stores/useContextStore";
 import { useDashboardStore } from "@/stores/useDashboardStore";
 import { useRiskStore } from "@/stores/useRiskStore";
 import { useAlertStore } from "@/stores/useAlertStore";
 import { cn } from "@/lib/utils";
+import api from "@/lib/api";
 
 const REGION_GROUPS: Record<string, string[]> = {
   Africa: ["South Africa", "Nigeria", "Kenya", "Ghana", "Egypt", "Morocco"],
@@ -18,8 +19,9 @@ const REGION_GROUPS: Record<string, string[]> = {
 };
 
 export function ContextBar() {
-  const { selectedRegions, setRegions, clearRegions, hydrate } = useContextStore();
+  const { selectedRegions, setRegions, clearRegions, selectedDomain, setDomain, hydrate } = useContextStore();
   const [open, setOpen] = useState(false);
+  const [domains, setDomains] = useState<Array<{slug: string, name: string, variable_count: number}>>([]);
   const panelRef = useRef<HTMLDivElement>(null);
 
   // Hydrate from localStorage on mount (avoids SSR mismatch)
@@ -38,10 +40,29 @@ export function ContextBar() {
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
+  // Fetch domain list on mount
+  useEffect(() => {
+    api.get("/domains").then((res) => {
+      setDomains(res.data);
+    }).catch(() => {});
+  }, []);
+
   // Re-fetch data when regions change
   useEffect(() => {
     const unsub = useContextStore.subscribe((state, prev) => {
       if (state.selectedRegions !== prev.selectedRegions) {
+        useDashboardStore.getState().fetchSummary?.();
+        useRiskStore.getState().fetchRisks?.();
+        useAlertStore.getState().fetchAlerts?.();
+      }
+    });
+    return unsub;
+  }, []);
+
+  // Re-fetch data when domain changes
+  useEffect(() => {
+    const unsub = useContextStore.subscribe((state, prev) => {
+      if (state.selectedDomain !== prev.selectedDomain) {
         useDashboardStore.getState().fetchSummary?.();
         useRiskStore.getState().fetchRisks?.();
         useAlertStore.getState().fetchAlerts?.();
@@ -121,6 +142,24 @@ export function ContextBar() {
             </button>
           </>
         )}
+
+        {/* Domain separator */}
+        <div className="mx-2 h-5 w-px bg-border" />
+
+        {/* Domain selector */}
+        <div className="flex items-center gap-1.5">
+          <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
+          <select
+            value={selectedDomain || ""}
+            onChange={(e) => setDomain(e.target.value || null)}
+            className="rounded-md border-0 bg-transparent py-0 pl-0 pr-6 text-xs font-medium text-foreground focus:ring-0 cursor-pointer"
+          >
+            <option value="">All Domains</option>
+            {domains.map((d) => (
+              <option key={d.slug} value={d.slug}>{d.name}</option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* Dropdown panel */}

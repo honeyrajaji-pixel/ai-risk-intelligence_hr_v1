@@ -22,6 +22,7 @@ import {
   Clock,
   Zap,
   CheckCircle2,
+  Building2,
 } from "lucide-react";
 
 /* ── Helpers ──────────────────────────────────────────────────── */
@@ -366,6 +367,7 @@ export default function BriefingPage() {
     clusters,
     trends,
     actions,
+    domainVariableSummary,
     briefDate,
     totalRisks,
     criticalRisks,
@@ -376,7 +378,7 @@ export default function BriefingPage() {
     generate,
   } = useBriefingStore();
 
-  const { selectedRegions } = useContextStore();
+  const { selectedRegions, selectedDomain } = useContextStore();
 
   useEffect(() => {
     fetchLatest();
@@ -498,6 +500,62 @@ export default function BriefingPage() {
           <div className="space-y-3 text-sm text-muted-foreground leading-relaxed">
             {narrative.split("\n\n").map((paragraph, i) => (
               <p key={i}>{renderNarrative(paragraph)}</p>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Domain Variable Impact ────────────────────────── */}
+      {selectedDomain && domainVariableSummary.length > 0 && (
+        <div className="rounded-lg border border-border bg-card p-6">
+          <h2 className="text-base font-semibold text-foreground mb-4 flex items-center gap-2">
+            <Building2 className="h-4 w-4 text-primary" />
+            {selectedDomain.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())} — Variable Impact
+          </h2>
+          <div className="space-y-3">
+            {domainVariableSummary.map((v) => (
+              <div
+                key={v.variable}
+                className={`rounded-lg border-l-2 ${
+                  v.dominant_magnitude === "high"
+                    ? "border-l-red-500"
+                    : v.dominant_magnitude === "medium"
+                      ? "border-l-amber-500"
+                      : "border-l-green-500"
+                } bg-muted/20 p-3`}
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-sm font-medium">
+                    {v.dominant_direction === "increase"
+                      ? "\u2191"
+                      : v.dominant_direction === "decrease"
+                        ? "\u2193"
+                        : "\u2195"}
+                  </span>
+                  <span className="text-sm font-semibold text-foreground">
+                    {v.name}
+                  </span>
+                  <Badge
+                    variant={
+                      v.dominant_magnitude === "high"
+                        ? "critical"
+                        : v.dominant_magnitude === "medium"
+                          ? "warning"
+                          : "resolved"
+                    }
+                  >
+                    {v.dominant_magnitude.toUpperCase()}
+                  </Badge>
+                  <span className="text-xs text-muted-foreground ml-auto">
+                    {v.signal_count} signal{v.signal_count !== 1 ? "s" : ""}
+                  </span>
+                </div>
+                {v.summary && (
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {v.summary}
+                  </p>
+                )}
+              </div>
             ))}
           </div>
         </div>

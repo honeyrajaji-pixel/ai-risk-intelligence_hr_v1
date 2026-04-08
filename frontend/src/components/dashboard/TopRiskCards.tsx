@@ -1,6 +1,7 @@
 "use client";
 
 import Badge from "@/components/shared/Badge";
+import { useContextStore } from "@/stores/useContextStore";
 import { RISK_CATEGORY_LABELS, RISK_CATEGORY_COLORS, SUBCATEGORY_LABELS } from "@/lib/constants";
 import type { RiskItem, RiskCategory } from "@/lib/types";
 import { ArrowRight } from "lucide-react";
@@ -23,6 +24,8 @@ const toTitleCase = (s: string) =>
   s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 export default function TopRiskCards({ risks }: { risks: RiskItem[] }) {
+  const { selectedDomain } = useContextStore();
+
   return (
     <div className="rounded-lg border border-border bg-card p-5">
       <h3 className="mb-4 text-sm font-medium text-card-foreground">Top Risks</h3>
@@ -90,6 +93,19 @@ export default function TopRiskCards({ risks }: { risks: RiskItem[] }) {
                       >
                         {risk.severity}/10
                       </div>
+                      {selectedDomain && risk.domain_scores_json?.[selectedDomain] != null && (
+                        <div
+                          className="shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold text-white"
+                          style={{
+                            backgroundColor:
+                              risk.domain_scores_json[selectedDomain] >= 8 ? "#ef4444" :
+                              risk.domain_scores_json[selectedDomain] >= 6 ? "#f97316" :
+                              risk.domain_scores_json[selectedDomain] >= 4 ? "#eab308" : "#22c55e",
+                          }}
+                        >
+                          {selectedDomain.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}: {risk.domain_scores_json[selectedDomain]}
+                        </div>
+                      )}
                     </div>
                     <div className="mt-1.5 flex items-center justify-between text-[10px] text-muted-foreground">
                       <span>{timeAgo(risk.created_at)}</span>

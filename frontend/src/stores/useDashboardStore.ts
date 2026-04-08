@@ -43,8 +43,9 @@ export const useDashboardStore = create<DashboardState>((set) => ({
   fetchSummary: async () => {
     try {
       const params: Record<string, any> = {};
-      const { selectedRegions } = useContextStore.getState();
+      const { selectedRegions, selectedDomain } = useContextStore.getState();
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
+      if (selectedDomain) params.domain = selectedDomain;
       const { data } = await api.get("/dashboard/summary", { params });
       set({ summary: data });
     } catch (e: any) {
@@ -55,8 +56,9 @@ export const useDashboardStore = create<DashboardState>((set) => ({
   fetchRadar: async () => {
     try {
       const params: Record<string, any> = {};
-      const { selectedRegions } = useContextStore.getState();
+      const { selectedRegions, selectedDomain } = useContextStore.getState();
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
+      if (selectedDomain) params.domain = selectedDomain;
       const { data } = await api.get("/dashboard/radar", { params });
       set({ radarData: data });
     } catch (e: any) {
@@ -67,8 +69,9 @@ export const useDashboardStore = create<DashboardState>((set) => ({
   fetchTrends: async () => {
     try {
       const params: Record<string, any> = {};
-      const { selectedRegions } = useContextStore.getState();
+      const { selectedRegions, selectedDomain } = useContextStore.getState();
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
+      if (selectedDomain) params.domain = selectedDomain;
       const { data } = await api.get("/dashboard/trends", { params });
       set({ trendData: data });
     } catch (e: any) {
@@ -79,8 +82,9 @@ export const useDashboardStore = create<DashboardState>((set) => ({
   fetchTopRisks: async () => {
     try {
       const params: Record<string, any> = {};
-      const { selectedRegions } = useContextStore.getState();
+      const { selectedRegions, selectedDomain } = useContextStore.getState();
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
+      if (selectedDomain) params.domain = selectedDomain;
       const { data } = await api.get("/dashboard/top-risks", { params });
       set({ topRisks: data });
     } catch (e: any) {
@@ -91,8 +95,9 @@ export const useDashboardStore = create<DashboardState>((set) => ({
   fetchThemes: async () => {
     try {
       const params: Record<string, any> = {};
-      const { selectedRegions } = useContextStore.getState();
+      const { selectedRegions, selectedDomain } = useContextStore.getState();
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
+      if (selectedDomain) params.domain = selectedDomain;
       const { data } = await api.get("/dashboard/themes", { params });
       set({ themeData: data });
     } catch (e: any) {

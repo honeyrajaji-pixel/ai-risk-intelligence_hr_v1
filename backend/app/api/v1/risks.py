@@ -50,6 +50,13 @@ def _serialize_risk(risk: RiskItem, *, detail: bool = False) -> dict:
     else:
         item["source_signal"] = None
 
+    # Domain scores for list view (lightweight)
+    item["domain_scores_json"] = risk.domain_scores_json
+
+    if detail:
+        item["domain_scores"] = risk.domain_scores_json
+        item["domain_impacts"] = risk.domain_impacts_json
+
     return item
 
 

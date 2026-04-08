@@ -25,6 +25,8 @@ def persist_orchestrator_result(
     impact_assessment: str = "",
     recommended_actions: list | None = None,
     urgency: str = "monitor",
+    domain_scores: dict | None = None,
+    domain_impacts: dict | None = None,
 ) -> dict:
     """Persist the orchestrator output to Postgres (and optionally Qdrant/Neo4j)."""
 
@@ -53,6 +55,8 @@ def persist_orchestrator_result(
         sentiment=final_risk_item.get("sentiment", 0.0),
         alert_level=None,  # Set below if alert created
         agent_used=final_risk_item.get("agent_used", "unknown"),
+        domain_scores_json=domain_scores,
+        domain_impacts_json=domain_impacts,
         processing_metadata={
             "raw_result": {k: v for k, v in final_risk_item.items() if k != "entities"},
             "impact_assessment": impact_assessment,

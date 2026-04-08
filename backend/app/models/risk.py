@@ -56,5 +56,7 @@ class RiskItem(Base, TimestampMixin):
     processing_metadata: Mapped[dict | None] = mapped_column(JSON)
     qdrant_point_id: Mapped[str | None] = mapped_column(String(64))
     neo4j_node_id: Mapped[str | None] = mapped_column(String(64))
+    domain_scores_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    domain_impacts_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     raw_signal = relationship("RawSignal", lazy="selectin")

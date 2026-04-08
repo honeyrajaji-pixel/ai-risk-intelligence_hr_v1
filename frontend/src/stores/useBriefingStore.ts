@@ -38,11 +38,21 @@ interface ActionItem {
   cluster_title?: string;
 }
 
+interface DomainVariableImpact {
+  variable: string;
+  name: string;
+  signal_count: number;
+  dominant_magnitude: string;
+  dominant_direction: string;
+  summary: string;
+}
+
 interface BriefingState {
   narrative: string | null;
   clusters: ThreatCluster[];
   trends: TrendData | null;
   actions: ActionItem[];
+  domainVariableSummary: DomainVariableImpact[];
   briefDate: string | null;
   totalRisks: number;
   criticalRisks: number;
@@ -58,6 +68,7 @@ export const useBriefingStore = create<BriefingState>((set) => ({
   clusters: [],
   trends: null,
   actions: [],
+  domainVariableSummary: [],
   briefDate: null,
   totalRisks: 0,
   criticalRisks: 0,
@@ -68,15 +79,17 @@ export const useBriefingStore = create<BriefingState>((set) => ({
   fetchLatest: async () => {
     set({ loading: true, error: null });
     try {
-      const { selectedRegions } = useContextStore.getState();
+      const { selectedRegions, selectedDomain } = useContextStore.getState();
       const params: Record<string, string> = {};
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
+      if (selectedDomain) params.domain = selectedDomain;
       const { data } = await api.get("/briefing/latest", { params });
       set({
         narrative: data.narrative,
         clusters: data.clusters || [],
         trends: data.trends,
         actions: data.actions || [],
+        domainVariableSummary: data.domain_variable_summary || [],
         briefDate: data.brief_date,
         totalRisks: data.total_risks || 0,
         criticalRisks: data.critical_risks || 0,
@@ -90,15 +103,17 @@ export const useBriefingStore = create<BriefingState>((set) => ({
   generate: async () => {
     set({ generating: true, error: null });
     try {
-      const { selectedRegions } = useContextStore.getState();
+      const { selectedRegions, selectedDomain } = useContextStore.getState();
       const params: Record<string, string> = {};
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
+      if (selectedDomain) params.domain = selectedDomain;
       const { data } = await api.post("/briefing/generate", null, { params });
       set({
         narrative: data.narrative,
         clusters: data.clusters || [],
         trends: data.trends,
         actions: data.actions || [],
+        domainVariableSummary: data.domain_variable_summary || [],
         briefDate: data.brief_date,
         totalRisks: data.total_risks || 0,
         criticalRisks: data.critical_risks || 0,

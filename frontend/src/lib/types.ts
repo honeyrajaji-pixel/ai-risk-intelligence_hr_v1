@@ -53,6 +53,8 @@ export interface RiskItem {
   alert_level: AlertLevel | null;
   agent_used: string;
   source_signal?: SourceSignal | null;
+  domain_scores_json?: Record<string, number> | null;
+  domain_impacts_json?: Record<string, DomainImpact[]> | null;
   created_at: string;
 }
 
@@ -144,6 +146,30 @@ export interface Conversation {
   messages?: CopilotMessage[];
 }
 
+// Domain types
+export interface DomainInfo {
+  slug: string;
+  name: string;
+  description?: string;
+  variable_count: number;
+  variables: DomainVariable[];
+}
+
+export interface DomainVariable {
+  slug: string;
+  name: string;
+  description?: string;
+  category?: string;
+  is_seed?: boolean;
+}
+
+export interface DomainImpact {
+  variable: string;
+  direction: string;  // "increase" | "decrease" | "stress" | "volatile"
+  magnitude: string;  // "high" | "medium" | "low"
+  reasoning: string;
+}
+
 // Risk Detail types
 export interface RiskTimeline {
   event: string;
@@ -174,6 +200,8 @@ export interface RiskDetail extends RiskItem {
     recommended_actions?: string[];
     [key: string]: unknown;
   } | null;
+  domain_scores?: Record<string, number> | null;
+  domain_impacts?: Record<string, DomainImpact[]> | null;
 }
 
 // Pipeline Job types

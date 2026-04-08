@@ -40,6 +40,8 @@ class OrchestratorState(TypedDict):
     recommended_actions: list
     urgency: str
     error: str | None
+    domain_scores: dict  # {"retail_banking": 8, "corporate_banking": 5, ...}
+    domain_impacts: dict  # {"retail_banking": [{"variable": ..., "direction": ..., ...}]}
 
 
 class SpecialistState(TypedDict):

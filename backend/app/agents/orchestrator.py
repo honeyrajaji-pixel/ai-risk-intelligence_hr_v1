@@ -264,6 +264,74 @@ def persist_results(state: OrchestratorState) -> dict:
     return {}
 
 
+def generate_domain_analysis(state: OrchestratorState) -> dict:
+    """Score this risk across all active business domains and identify impacted micro variables."""
+    from app.core.database import SyncSessionLocal
+    from app.models.domain import Domain
+    from sqlalchemy import select as sync_select
+
+    db = SyncSessionLocal()
+    try:
+        domains = db.execute(sync_select(Domain).where(Domain.is_active == True)).scalars().all()
+    finally:
+        db.close()
+
+    if not domains:
+        return {"domain_scores": {}, "domain_impacts": {}}
+
+    # Build domain context for the prompt
+    domain_context = ""
+    for d in domains:
+        vars_list = ", ".join(v.slug for v in (d.variables or []))
+        domain_context += f"\n- {d.name} ({d.slug}): {d.description or 'N/A'}. Variables: [{vars_list}]"
+
+    risk_item = state.get("final_risk_item") or {}
+    title = risk_item.get("title", state.get("signal_title", ""))
+    category = risk_item.get("category", "")
+    severity = risk_item.get("severity", 5)
+    summary = risk_item.get("summary", "")[:800]
+    entities = [e.get("name", "") if isinstance(e, dict) else str(e) for e in risk_item.get("entities", [])[:8]]
+    regions = risk_item.get("regions", [])[:5]
+
+    prompt = f"""You are a banking and financial services risk analyst.
+
+Given this risk:
+Title: {title}
+Category: {category}
+Base Severity: {severity}/10
+Summary: {summary}
+Entities: {entities}
+Regions: {regions}
+
+And these business domains:{domain_context}
+
+For each domain, provide:
+1. A severity score (1-10) reflecting how much this risk impacts that specific domain
+2. A relevance level ("high", "medium", "low")
+3. Which micro variables from that domain are impacted, with direction ("increase", "decrease", "stress", "volatile"), magnitude ("high", "medium", "low"), and a one-sentence reasoning
+
+Return ONLY valid JSON with this structure:
+{{"domain_scores": {{"domain_slug": {{"severity": N, "relevance": "high|medium|low"}}}}, "domain_impacts": {{"domain_slug": [{{"variable": "var_slug", "direction": "increase|decrease|stress|volatile", "magnitude": "high|medium|low", "reasoning": "one sentence"}}]}}}}"""
+
+    try:
+        result = call_llm(prompt, max_tokens=2048)
+        domain_scores = {}
+        raw_scores = result.get("domain_scores", {})
+        for slug, data in raw_scores.items():
+            if isinstance(data, dict):
+                domain_scores[slug] = data.get("severity", 5)
+            elif isinstance(data, (int, float)):
+                domain_scores[slug] = int(data)
+
+        return {
+            "domain_scores": domain_scores,
+            "domain_impacts": result.get("domain_impacts", {}),
+        }
+    except Exception as e:
+        logger.warning("domain_analysis_failed", error=str(e))
+        return {"domain_scores": {}, "domain_impacts": {}}
+
+
 # Build the orchestrator graph
 orchestrator_graph = StateGraph(OrchestratorState)
 
@@ -272,6 +340,7 @@ orchestrator_graph.add_node("route_to_agents", route_to_agents)
 orchestrator_graph.add_node("aggregate_results", aggregate_results)
 orchestrator_graph.add_node("determine_alert", determine_alert)
 orchestrator_graph.add_node("generate_impact_assessment", generate_impact_assessment)
+orchestrator_graph.add_node("generate_domain_analysis", generate_domain_analysis)
 orchestrator_graph.add_node("persist_results", persist_results)
 
 orchestrator_graph.set_entry_point("classify_signal")
@@ -279,7 +348,8 @@ orchestrator_graph.add_edge("classify_signal", "route_to_agents")
 orchestrator_graph.add_edge("route_to_agents", "aggregate_results")
 orchestrator_graph.add_edge("aggregate_results", "determine_alert")
 orchestrator_graph.add_edge("determine_alert", "generate_impact_assessment")
-orchestrator_graph.add_edge("generate_impact_assessment", "persist_results")
+orchestrator_graph.add_edge("generate_impact_assessment", "generate_domain_analysis")
+orchestrator_graph.add_edge("generate_domain_analysis", "persist_results")
 orchestrator_graph.add_edge("persist_results", END)
 
 orchestrator_app = orchestrator_graph.compile()

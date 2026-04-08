@@ -4,6 +4,7 @@ from app.api.v1 import (
     health, signals, risks, alerts, dashboard, graph,
     copilot, upload, digests, pipeline, sources,
     settings, notifications, export, briefing, watchlists,
+    domains,
 )
 
 api_router = APIRouter(prefix="/api/v1")
@@ -24,3 +25,4 @@ api_router.include_router(notifications.router, prefix="/notifications", tags=["
 api_router.include_router(export.router, prefix="/export", tags=["export"])
 api_router.include_router(briefing.router, prefix="/briefing", tags=["briefing"])
 api_router.include_router(watchlists.router, prefix="/watchlists", tags=["watchlists"])
+api_router.include_router(domains.router, prefix="/domains", tags=["domains"])

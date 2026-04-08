@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useRiskStore } from "@/stores/useRiskStore";
 import Badge from "@/components/shared/Badge";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
+import type { DomainImpact } from "@/lib/types";
 import { RISK_CATEGORY_LABELS, SUBCATEGORY_LABELS } from "@/lib/constants";
 import { formatDateTime, formatDate } from "@/lib/utils";
 import Link from "next/link";
@@ -22,6 +23,9 @@ import {
   Globe,
   Bell,
   ListChecks,
+  Building2,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 
 function severityBadgeVariant(severity: number): string {
@@ -36,6 +40,155 @@ const TIMELINE_DOT_COLORS: Record<string, string> = {
   alert: "bg-orange-500",
   status: "bg-gray-400",
 };
+
+function toTitleCase(slug: string): string {
+  return slug
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function domainSeverityColor(score: number): string {
+  if (score >= 8) return "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400";
+  if (score >= 6) return "bg-orange-100 text-orange-700 dark:bg-orange-500/20 dark:text-orange-400";
+  if (score >= 4) return "bg-yellow-100 text-yellow-700 dark:bg-yellow-500/20 dark:text-yellow-400";
+  return "bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400";
+}
+
+function magnitudeColor(magnitude: string): string {
+  const m = magnitude.toLowerCase();
+  if (m === "high") return "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400";
+  if (m === "medium") return "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400";
+  return "bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400";
+}
+
+function directionArrow(direction: string): string {
+  if (direction === "increase") return "\u2191";
+  if (direction === "decrease") return "\u2193";
+  return "\u2195";
+}
+
+function DomainImpactSection({
+  domainScores,
+  domainImpacts,
+}: {
+  domainScores?: Record<string, number> | null;
+  domainImpacts?: Record<string, DomainImpact[]> | null;
+}) {
+  const [expandedDomains, setExpandedDomains] = useState<Set<string>>(new Set());
+
+  // Build sorted list of domains by severity descending
+  const domains = Object.entries(domainScores || {})
+    .map(([slug, score]) => ({
+      slug,
+      score,
+      impacts: domainImpacts?.[slug] || [],
+    }))
+    .sort((a, b) => b.score - a.score);
+
+  if (domains.length === 0) return null;
+
+  const toggleDomain = (slug: string) => {
+    setExpandedDomains((prev) => {
+      const next = new Set(prev);
+      if (next.has(slug)) {
+        next.delete(slug);
+      } else {
+        next.add(slug);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-6">
+      <div className="mb-4 flex items-center gap-2 text-sm font-medium text-muted-foreground">
+        <Building2 className="h-4 w-4" />
+        Domain Impact Analysis
+      </div>
+      <div className="space-y-3">
+        {domains.map((domain) => {
+          const isExpanded = expandedDomains.has(domain.slug);
+          const hasImpacts = domain.impacts.length > 0;
+
+          return (
+            <div
+              key={domain.slug}
+              className="rounded-lg border border-border bg-muted/20"
+            >
+              {/* Domain header */}
+              <button
+                onClick={() => hasImpacts && toggleDomain(domain.slug)}
+                className={`flex w-full items-center justify-between p-3 text-left ${
+                  hasImpacts ? "cursor-pointer hover:bg-muted/40" : "cursor-default"
+                } transition-colors rounded-lg`}
+              >
+                <div className="flex items-center gap-3">
+                  {hasImpacts ? (
+                    isExpanded ? (
+                      <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                    )
+                  ) : (
+                    <div className="h-4 w-4" />
+                  )}
+                  <span className="text-sm font-medium text-foreground">
+                    {toTitleCase(domain.slug)}
+                  </span>
+                  {!hasImpacts && (
+                    <span className="text-xs italic text-muted-foreground">
+                      Low relevance
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${domainSeverityColor(
+                    domain.score
+                  )}`}
+                >
+                  {domain.score.toFixed(1)}/10
+                </span>
+              </button>
+
+              {/* Expanded impacts */}
+              {isExpanded && hasImpacts && (
+                <div className="border-t border-border px-4 py-3 space-y-2">
+                  {domain.impacts.map((impact, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-start gap-3 rounded-md bg-muted/30 p-2.5"
+                    >
+                      <span className="mt-0.5 text-base font-semibold leading-none text-muted-foreground">
+                        {directionArrow(impact.direction)}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-medium text-foreground">
+                            {toTitleCase(impact.variable)}
+                          </span>
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${magnitudeColor(
+                              impact.magnitude
+                            )}`}
+                          >
+                            {impact.magnitude}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                          {impact.reasoning}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export default function RiskDetailPage() {
   const params = useParams();
@@ -169,6 +322,14 @@ export default function RiskDetailPage() {
           </p>
         )}
       </div>
+
+      {/* 5b. Domain Impact Analysis */}
+      {(risk.domain_scores || risk.domain_impacts) && (
+        <DomainImpactSection
+          domainScores={risk.domain_scores}
+          domainImpacts={risk.domain_impacts}
+        />
+      )}
 
       {/* 6. Connected Risks */}
       {risk.correlated_risks && risk.correlated_risks.length > 0 && (

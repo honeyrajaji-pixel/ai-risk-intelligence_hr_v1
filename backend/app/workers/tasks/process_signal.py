@@ -50,6 +50,8 @@ def process_signal(self, signal_id: str):
             recommended_actions=[],
             urgency="monitor",
             error=None,
+            domain_scores={},
+            domain_impacts={},
         )
 
         # 3. Run the LangGraph orchestrator
@@ -75,6 +77,8 @@ def process_signal(self, signal_id: str):
             impact_assessment=result.get("impact_assessment", ""),
             recommended_actions=result.get("recommended_actions", []),
             urgency=result.get("urgency", "monitor"),
+            domain_scores=result.get("domain_scores", {}),
+            domain_impacts=result.get("domain_impacts", {}),
         )
 
         logger.info(

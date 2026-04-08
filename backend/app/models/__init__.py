@@ -11,6 +11,7 @@ from app.models.system_config import SystemConfig
 from app.models.notification import Notification, NotificationType
 from app.models.intelligence_brief import IntelligenceBrief
 from app.models.watchlist import Watchlist
+from app.models.domain import Domain, DomainMicroVariable
 
 __all__ = [
     "Base", "TimestampMixin",
@@ -26,4 +27,6 @@ __all__ = [
     "Notification", "NotificationType",
     "IntelligenceBrief",
     "Watchlist",
+    "Domain",
+    "DomainMicroVariable",
 ]

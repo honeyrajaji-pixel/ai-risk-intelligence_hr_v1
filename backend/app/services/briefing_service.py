@@ -16,7 +16,7 @@ from app.services.region_filter import apply_region_filter
 logger = structlog.get_logger()
 
 
-def generate_intelligence_brief(db: Session, region: str | None = None) -> dict:
+def generate_intelligence_brief(db: Session, region: str | None = None, domain: str | None = None) -> dict:
     """Generate an intelligence brief with clustering, trends, and narrative."""
     now = datetime.now(timezone.utc)
     week_ago = now - timedelta(days=7)
@@ -50,7 +50,48 @@ def generate_intelligence_brief(db: Session, region: str | None = None) -> dict:
     # 6. Generate action items
     actions = _generate_actions(clusters, trends, alert_count)
 
-    # 7. Upsert to table
+    # 7. Domain variable impact summary (when domain is selected)
+    domain_variable_summary = []
+    if domain:
+        mag_priority = {"high": 3, "medium": 2, "low": 1}
+        variable_map = {}  # slug -> {count, magnitudes, directions, reasonings}
+        for risk in risks:
+            impacts = (risk.domain_impacts_json or {}).get(domain, [])
+            for impact in impacts:
+                slug = impact.get("variable", "")
+                if not slug:
+                    continue
+                if slug not in variable_map:
+                    variable_map[slug] = {
+                        "variable": slug,
+                        "name": slug.replace("_", " ").title(),
+                        "signal_count": 0,
+                        "magnitudes": [],
+                        "directions": [],
+                        "reasonings": [],
+                    }
+                v = variable_map[slug]
+                v["signal_count"] += 1
+                v["magnitudes"].append(impact.get("magnitude", "low"))
+                v["directions"].append(impact.get("direction", "stable"))
+                v["reasonings"].append(impact.get("reasoning", ""))
+
+        # Compute dominant direction and magnitude per variable
+        for slug, v in variable_map.items():
+            v["dominant_magnitude"] = max(v["magnitudes"], key=lambda m: mag_priority.get(m, 0))
+            dir_counts = Counter(v["directions"])
+            v["dominant_direction"] = dir_counts.most_common(1)[0][0] if dir_counts else "stable"
+            unique_reasons = list(dict.fromkeys(r for r in v["reasonings"] if r))[:2]
+            v["summary"] = " ".join(unique_reasons) if unique_reasons else ""
+            del v["magnitudes"], v["directions"], v["reasonings"]
+
+        domain_variable_summary = sorted(
+            variable_map.values(),
+            key=lambda v: (mag_priority.get(v["dominant_magnitude"], 0), v["signal_count"]),
+            reverse=True,
+        )
+
+    # 8. Upsert to table
     today = now.date()
     brief_date = datetime.combine(today, datetime.min.time()).replace(tzinfo=timezone.utc)
 
@@ -93,6 +134,7 @@ def generate_intelligence_brief(db: Session, region: str | None = None) -> dict:
         "cluster_count": len(clusters),
         "trend_categories": len(trends),
         "action_count": len(actions),
+        "domain_variable_summary": domain_variable_summary,
     }
 
 
