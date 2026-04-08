@@ -19,4 +19,4 @@ class KRIThreshold(Base, TimestampMixin):
     unit: Mapped[str] = mapped_column(String(20), default="percent")
     last_updated: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    domain = relationship("Domain")
+    domain = relationship("Domain", lazy="selectin")

@@ -20,7 +20,16 @@ class ScenarioCreate(BaseModel):
 @router.get("")
 async def list_scenarios(db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Scenario).order_by(Scenario.is_template.desc(), Scenario.name))
-    return result.scalars().all()
+    scenarios = result.scalars().all()
+    return [
+        {
+            "id": str(s.id), "name": s.name, "description": s.description,
+            "trigger_type": s.trigger_type, "trigger_params": s.trigger_params,
+            "search_keywords": s.search_keywords, "search_categories": s.search_categories,
+            "is_template": s.is_template,
+        }
+        for s in scenarios
+    ]
 
 @router.post("")
 async def create_scenario(body: ScenarioCreate, db: AsyncSession = Depends(get_db)):
