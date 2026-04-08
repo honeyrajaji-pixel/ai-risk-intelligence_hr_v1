@@ -1,0 +1,51 @@
+timestamp,alert_id,alert_type,customer_segment,amount_eur,risk_score,region,description,status
+2026-03-07T19:00:00,FRD-2026-00001,unusual_transaction_pattern,retail,3708010.95,0.47,US,Suspicious trading activity ahead of market announcement,open
+2026-03-08T05:00:00,FRD-2026-00002,insider_trading,retail,2952872.07,0.32,EU,Account opened with synthetic identity documents detected by AI screening,open
+2026-03-06T09:00:00,FRD-2026-00003,card_fraud,retail,2806664.07,0.79,APAC,Account opened with synthetic identity documents detected by AI screening,investigating
+2026-03-07T06:00:00,FRD-2026-00004,account_takeover,retail,3794278.03,0.41,APAC,Unusual login pattern followed by immediate wire transfer,investigating
+2026-03-02T15:00:00,FRD-2026-00005,synthetic_identity,sme,511949.17,0.56,UK,Unusual login pattern followed by immediate wire transfer,closed
+2026-03-03T19:00:00,FRD-2026-00006,unusual_transaction_pattern,private_banking,2681604.23,0.97,APAC,Multiple high-value transfers to new beneficiaries within 24 hours,closed
+2026-03-04T03:00:00,FRD-2026-00007,insider_trading,sme,2887183.37,0.79,EU,Suspicious trading activity ahead of market announcement,open
+2026-03-09T05:00:00,FRD-2026-00008,account_takeover,retail,4276733.29,0.9,APAC,Unusual login pattern followed by immediate wire transfer,investigating
+2026-03-07T18:00:00,FRD-2026-00009,account_takeover,corporate,1851534.65,0.44,UK,Suspicious trading activity ahead of market announcement,closed
+2026-03-07T21:00:00,FRD-2026-00010,unusual_transaction_pattern,corporate,2671165.25,0.47,APAC,Structured transactions below reporting threshold detected,investigating
+2026-03-10T20:00:00,FRD-2026-00011,insider_trading,corporate,3423386.64,0.88,EU,Account opened with synthetic identity documents detected by AI screening,open
+2026-03-09T14:00:00,FRD-2026-00012,account_takeover,private_banking,1339436.64,0.45,UK,Account opened with synthetic identity documents detected by AI screening,closed
+2026-03-06T07:00:00,FRD-2026-00013,money_laundering,private_banking,715215.08,0.4,UK,Suspicious trading activity ahead of market announcement,closed
+2026-03-05T13:00:00,FRD-2026-00014,card_fraud,private_banking,1810620.22,0.99,US,Card-not-present fraud pattern across multiple merchants,investigating
+2026-03-01T23:00:00,FRD-2026-00015,unusual_transaction_pattern,retail,765053.76,0.41,APAC,Card-not-present fraud pattern across multiple merchants,open
+2026-03-05T02:00:00,FRD-2026-00016,money_laundering,private_banking,2646042.61,0.97,EU,Suspicious trading activity ahead of market announcement,closed
+2026-03-02T05:00:00,FRD-2026-00017,insider_trading,sme,3843225.06,0.53,UK,Structured transactions below reporting threshold detected,open
+2026-03-05T20:00:00,FRD-2026-00018,unusual_transaction_pattern,sme,4859468.61,0.83,EU,Suspicious trading activity ahead of market announcement,investigating
+2026-03-09T23:00:00,FRD-2026-00019,insider_trading,corporate,765043.5,0.83,EU,Card-not-present fraud pattern across multiple merchants,investigating
+2026-03-06T05:00:00,FRD-2026-00020,unusual_transaction_pattern,retail,4645563.98,0.91,UK,Account opened with synthetic identity documents detected by AI screening,open
+2026-03-03T13:00:00,FRD-2026-00021,card_fraud,retail,429181.61,0.64,EU,Card-not-present fraud pattern across multiple merchants,open
+2026-03-02T08:00:00,FRD-2026-00022,insider_trading,private_banking,4734296.55,0.41,APAC,Account opened with synthetic identity documents detected by AI screening,closed
+2026-03-09T01:00:00,FRD-2026-00023,insider_trading,corporate,3565031.92,0.58,UK,Structured transactions below reporting threshold detected,closed
+2026-03-05T19:00:00,FRD-2026-00024,unusual_transaction_pattern,corporate,1124261.99,0.53,US,Card-not-present fraud pattern across multiple merchants,open
+2026-03-01T01:00:00,FRD-2026-00025,unusual_transaction_pattern,retail,1145479.98,0.92,UK,Multiple high-value transfers to new beneficiaries within 24 hours,closed
+2026-03-03T12:00:00,FRD-2026-00026,account_takeover,private_banking,1071969.8,0.39,APAC,Account opened with synthetic identity documents detected by AI screening,investigating
+2026-03-09T14:00:00,FRD-2026-00027,money_laundering,corporate,472534.66,0.75,UK,Structured transactions below reporting threshold detected,investigating
+2026-03-05T23:00:00,FRD-2026-00028,insider_trading,retail,3367149.37,0.98,EU,Multiple high-value transfers to new beneficiaries within 24 hours,investigating
+2026-03-08T18:00:00,FRD-2026-00029,account_takeover,retail,1244033.01,0.43,APAC,Account opened with synthetic identity documents detected by AI screening,investigating
+2026-03-02T22:00:00,FRD-2026-00030,account_takeover,private_banking,1249782.43,0.94,APAC,Card-not-present fraud pattern across multiple merchants,open
+2026-03-01T12:00:00,FRD-2026-00031,insider_trading,retail,4845012.29,0.94,US,Account opened with synthetic identity documents detected by AI screening,investigating
+2026-03-06T04:00:00,FRD-2026-00032,money_laundering,corporate,4323387.32,0.92,US,Structured transactions below reporting threshold detected,open
+2026-03-05T03:00:00,FRD-2026-00033,account_takeover,private_banking,1426960.9,0.78,APAC,Account opened with synthetic identity documents detected by AI screening,open
+2026-03-04T03:00:00,FRD-2026-00034,synthetic_identity,retail,2896322.27,0.67,UK,Multiple high-value transfers to new beneficiaries within 24 hours,open
+2026-03-07T05:00:00,FRD-2026-00035,money_laundering,corporate,285341.02,0.65,US,Multiple high-value transfers to new beneficiaries within 24 hours,closed
+2026-03-01T17:00:00,FRD-2026-00036,insider_trading,corporate,2019473.98,0.95,US,Card-not-present fraud pattern across multiple merchants,closed
+2026-03-01T10:00:00,FRD-2026-00037,card_fraud,retail,2096705.35,0.7,UK,Unusual login pattern followed by immediate wire transfer,open
+2026-03-08T03:00:00,FRD-2026-00038,insider_trading,sme,1194191.08,0.57,UK,Structured transactions below reporting threshold detected,investigating
+2026-03-10T21:00:00,FRD-2026-00039,unusual_transaction_pattern,retail,2291969.33,0.99,EU,Multiple high-value transfers to new beneficiaries within 24 hours,closed
+2026-03-03T06:00:00,FRD-2026-00040,card_fraud,sme,663150.4,0.54,EU,Account opened with synthetic identity documents detected by AI screening,investigating
+2026-03-04T00:00:00,FRD-2026-00041,synthetic_identity,private_banking,4168891.03,0.79,EU,Suspicious trading activity ahead of market announcement,closed
+2026-03-04T04:00:00,FRD-2026-00042,insider_trading,retail,4694711.09,0.39,EU,Multiple high-value transfers to new beneficiaries within 24 hours,closed
+2026-03-06T21:00:00,FRD-2026-00043,synthetic_identity,sme,1409499.6,0.45,UK,Account opened with synthetic identity documents detected by AI screening,closed
+2026-03-07T18:00:00,FRD-2026-00044,account_takeover,private_banking,1256355.14,0.93,EU,Multiple high-value transfers to new beneficiaries within 24 hours,closed
+2026-03-05T12:00:00,FRD-2026-00045,account_takeover,retail,18724.9,0.83,UK,Account opened with synthetic identity documents detected by AI screening,closed
+2026-03-05T17:00:00,FRD-2026-00046,card_fraud,private_banking,2804973.42,0.38,US,Card-not-present fraud pattern across multiple merchants,open
+2026-03-09T21:00:00,FRD-2026-00047,account_takeover,corporate,2149503.78,0.33,UK,Multiple high-value transfers to new beneficiaries within 24 hours,investigating
+2026-03-03T05:00:00,FRD-2026-00048,insider_trading,corporate,3335000.12,0.54,APAC,Card-not-present fraud pattern across multiple merchants,closed
+2026-03-02T15:00:00,FRD-2026-00049,synthetic_identity,corporate,4881053.96,0.86,APAC,Multiple high-value transfers to new beneficiaries within 24 hours,open
+2026-03-08T20:00:00,FRD-2026-00050,account_takeover,private_banking,4011373.46,0.9,US,Unusual login pattern followed by immediate wire transfer,open

@@ -1,0 +1,446 @@
+"""Intelligence briefing generation service."""
+
+import structlog
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+from collections import Counter
+
+from sqlalchemy.orm import Session
+from sqlalchemy import select, func, desc, cast, String
+
+from app.models.risk import RiskItem
+from app.models.alert import Alert
+from app.models.intelligence_brief import IntelligenceBrief
+from app.services.region_filter import apply_region_filter
+
+logger = structlog.get_logger()
+
+
+def generate_intelligence_brief(db: Session, region: str | None = None) -> dict:
+    """Generate an intelligence brief with clustering, trends, and narrative."""
+    now = datetime.now(timezone.utc)
+    week_ago = now - timedelta(days=7)
+
+    # 1. Get recent risks (last 7 days)
+    query = (
+        select(RiskItem)
+        .where(RiskItem.created_at >= week_ago)
+        .order_by(desc(RiskItem.severity))
+    )
+    if region:
+        query = apply_region_filter(query, RiskItem, region)
+    risks = db.execute(query).scalars().all()
+
+    # 2. Get alert counts for urgency context
+    alert_count = db.execute(
+        select(func.count(Alert.id))
+        .where(Alert.created_at >= week_ago)
+        .where(Alert.level == "critical")
+    ).scalar() or 0
+
+    # 3. Cluster risks (tighter algorithm)
+    clusters = _cluster_risks(risks)
+
+    # 4. Compute trends
+    trends = _compute_trends(db, region=region)
+
+    # 5. Generate narrative (story-driven)
+    narrative = _generate_narrative(risks, clusters, trends, region, alert_count)
+
+    # 6. Generate action items
+    actions = _generate_actions(clusters, trends, alert_count)
+
+    # 7. Upsert to table
+    today = now.date()
+    brief_date = datetime.combine(today, datetime.min.time()).replace(tzinfo=timezone.utc)
+
+    existing = db.execute(
+        select(IntelligenceBrief).where(IntelligenceBrief.brief_date == brief_date)
+    ).scalar_one_or_none()
+
+    if existing:
+        existing.narrative = narrative
+        existing.clusters_json = clusters
+        existing.trends_json = trends
+        existing.actions_json = actions
+        existing.region_filter = region
+    else:
+        brief = IntelligenceBrief(
+            id=uuid4(),
+            brief_date=brief_date,
+            narrative=narrative,
+            clusters_json=clusters,
+            trends_json=trends,
+            actions_json=actions,
+            region_filter=region,
+        )
+        db.add(brief)
+
+    db.commit()
+
+    logger.info(
+        "intelligence_brief_generated",
+        date=str(today),
+        risk_count=len(risks),
+        cluster_count=len(clusters),
+        region=region,
+    )
+
+    return {
+        "brief_date": str(today),
+        "risk_count": len(risks),
+        "critical_count": sum(1 for r in risks if r.severity >= 8),
+        "cluster_count": len(clusters),
+        "trend_categories": len(trends),
+        "action_count": len(actions),
+    }
+
+
+# ── Clustering ────────────────────────────────────────────────────
+
+def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
+    """Cluster risks by shared entities with adaptive thresholds.
+
+    For large datasets (50+ risks): strict — 3+ shared entities or 2+ with same category
+    For medium datasets (10-50): moderate — 2+ shared entities or 1+ with same category
+    For small datasets (<10): loose — 1+ shared entity or same category, include singles
+
+    Max 15 clusters returned, sorted by max severity.
+    """
+    clusters = []
+    assigned: set[str] = set()
+    total = len(risks)
+
+    # Adaptive thresholds based on dataset size
+    if total >= 50:
+        min_shared_strict = 3
+        min_shared_with_cat = 2
+        min_cluster_size = 2
+    elif total >= 10:
+        min_shared_strict = 2
+        min_shared_with_cat = 1
+        min_cluster_size = 2
+    else:
+        min_shared_strict = 1
+        min_shared_with_cat = 0  # same category alone is enough
+        min_cluster_size = 1     # allow single-risk clusters for small datasets
+
+    # Build entity index
+    risk_entity_map: dict[str, set[str]] = {}
+    for risk in risks:
+        entities = {e["name"].lower() for e in (risk.entities_json or []) if isinstance(e, dict)}
+        risk_entity_map[str(risk.id)] = entities
+
+    for i, risk in enumerate(risks):
+        rid = str(risk.id)
+        if rid in assigned:
+            continue
+
+        cluster_risks = [risk]
+        assigned.add(rid)
+        my_entities = risk_entity_map.get(rid, set())
+
+        for j, other in enumerate(risks):
+            oid = str(other.id)
+            if oid in assigned:
+                continue
+
+            other_entities = risk_entity_map.get(oid, set())
+            shared = my_entities & other_entities
+            shared_count = len(shared)
+
+            same_category = risk.category == other.category
+            if (shared_count >= min_shared_strict or
+                    (shared_count >= min_shared_with_cat and same_category)):
+                cluster_risks.append(other)
+                assigned.add(oid)
+                my_entities = my_entities | other_entities
+
+        # Skip clusters below minimum size
+        if len(cluster_risks) < min_cluster_size:
+            continue
+
+        # Build cluster metadata
+        all_entities: set[str] = set()
+        all_regions: set[str] = set()
+        severities = []
+        categories = Counter()
+        earliest = None
+        latest = None
+
+        for cr in cluster_risks:
+            for e in (cr.entities_json or []):
+                if isinstance(e, dict):
+                    all_entities.add(e["name"])
+            for r in (cr.regions_json or []):
+                all_regions.add(r)
+            severities.append(cr.severity)
+            cat = cr.category.value if hasattr(cr.category, "value") else str(cr.category)
+            categories[cat] += 1
+
+            if cr.created_at:
+                if earliest is None or cr.created_at < earliest:
+                    earliest = cr.created_at
+                if latest is None or cr.created_at > latest:
+                    latest = cr.created_at
+
+        max_sev = max(severities)
+        avg_sev = round(sum(severities) / len(severities), 1)
+        primary_category = categories.most_common(1)[0][0]
+
+        # Determine severity trend (is this getting worse?)
+        if len(cluster_risks) >= 3 and earliest and latest:
+            mid = earliest + (latest - earliest) / 2
+            early_sevs = [r.severity for r in cluster_risks if r.created_at and r.created_at < mid]
+            late_sevs = [r.severity for r in cluster_risks if r.created_at and r.created_at >= mid]
+            if early_sevs and late_sevs:
+                early_avg = sum(early_sevs) / len(early_sevs)
+                late_avg = sum(late_sevs) / len(late_sevs)
+                if late_avg > early_avg + 0.5:
+                    severity_trend = "escalating"
+                elif late_avg < early_avg - 0.5:
+                    severity_trend = "de-escalating"
+                else:
+                    severity_trend = "stable"
+            else:
+                severity_trend = "stable"
+        else:
+            severity_trend = "stable"
+
+        # Generate a meaningful cluster title from the highest-severity risk
+        top_risk = max(cluster_risks, key=lambda r: r.severity)
+        title = top_risk.title
+        if len(title) > 80:
+            title = title[:77] + "..."
+
+        # Build a short impact summary
+        top_entities = sorted(all_entities, key=lambda e: e.lower())[:5]
+        top_regions = sorted(all_regions)[:3]
+        impact = f"Affects {', '.join(top_entities[:3])}"
+        if top_regions and top_regions != ["Global"]:
+            impact += f" in {', '.join(top_regions[:2])}"
+
+        clusters.append({
+            "title": title,
+            "category": primary_category,
+            "risk_count": len(cluster_risks),
+            "max_severity": max_sev,
+            "avg_severity": avg_sev,
+            "severity_trend": severity_trend,
+            "risk_ids": [str(r.id) for r in cluster_risks],
+            "entities": list(top_entities),
+            "regions": list(top_regions),
+            "impact": impact,
+            "first_seen": str(earliest) if earliest else None,
+            "latest": str(latest) if latest else None,
+        })
+
+    # Sort by max severity, then by risk count
+    clusters.sort(key=lambda c: (c["max_severity"], c["risk_count"]), reverse=True)
+    return clusters[:15]  # Top 15 clusters only
+
+
+# ── Trends ────────────────────────────────────────────────────────
+
+def _compute_trends(db: Session, region: str | None = None) -> dict:
+    """Compare this week's category counts vs last week's."""
+    now = datetime.now(timezone.utc)
+    this_week_start = now - timedelta(days=7)
+    last_week_start = now - timedelta(days=14)
+
+    def count_by_category(start: datetime, end: datetime) -> dict[str, int]:
+        query = (
+            select(RiskItem.category, func.count(RiskItem.id))
+            .where(RiskItem.created_at >= start, RiskItem.created_at < end)
+            .group_by(RiskItem.category)
+        )
+        if region:
+            query = apply_region_filter(query, RiskItem, region)
+        return {
+            row[0].value if hasattr(row[0], "value") else str(row[0]): row[1]
+            for row in db.execute(query).all()
+        }
+
+    this_week = count_by_category(this_week_start, now)
+    last_week = count_by_category(last_week_start, this_week_start)
+
+    trends: dict[str, dict] = {}
+    for cat in set(this_week) | set(last_week):
+        tw, lw = this_week.get(cat, 0), last_week.get(cat, 0)
+        if lw == 0:
+            direction = "new" if tw > 0 else "stable"
+            pct = 0
+        else:
+            pct = round(((tw - lw) / lw) * 100)
+            direction = "up" if pct > 10 else "down" if pct < -10 else "stable"
+        trends[cat] = {
+            "this_week": tw,
+            "last_week": lw,
+            "change_pct": pct,
+            "direction": direction,
+        }
+
+    return trends
+
+
+# ── Narrative ─────────────────────────────────────────────────────
+
+def _generate_narrative(
+    risks: list[RiskItem],
+    clusters: list[dict],
+    trends: dict,
+    region: str | None,
+    alert_count: int,
+) -> str:
+    """Generate a story-driven narrative, not just stats."""
+    region_label = f" ({region})" if region else ""
+    total = len(risks)
+
+    if total == 0:
+        return f"No significant risks detected in the past 7 days{region_label}. All monitored categories are stable."
+
+    # Category breakdown
+    cat_counts: dict[str, int] = {}
+    for r in risks:
+        cat = r.category.value if hasattr(r.category, "value") else str(r.category)
+        cat_counts[cat] = cat_counts.get(cat, 0) + 1
+    top_cat = max(cat_counts, key=cat_counts.get)
+
+    severities = [r.severity for r in risks]
+    avg_sev = round(sum(severities) / len(severities), 1)
+    critical_count = sum(1 for s in severities if s >= 8)
+
+    # Trending analysis
+    trending_up = [cat for cat, t in trends.items() if t["direction"] == "up"]
+    trending_down = [cat for cat, t in trends.items() if t["direction"] == "down"]
+
+    # Escalating clusters
+    escalating = [c for c in clusters if c.get("severity_trend") == "escalating"]
+
+    # Build narrative paragraphs
+    parts = []
+
+    # Opening: overall picture
+    parts.append(
+        f"**Weekly Risk Intelligence Brief{region_label}**\n\n"
+        f"Over the past 7 days, the platform identified **{total} risks** across "
+        f"**{len(clusters)} threat clusters**. Average severity stands at **{avg_sev}/10** "
+        f"with **{critical_count} critical-severity items** requiring immediate attention"
+        f"{f' and **{alert_count} critical alerts** generated' if alert_count > 0 else ''}."
+    )
+
+    # Key concern: top cluster
+    if clusters:
+        top = clusters[0]
+        parts.append(
+            f"\n\n**Priority Concern:** {top['title']} "
+            f"(severity **{top['max_severity']}/10**, {top['risk_count']} related signals). "
+            f"{top.get('impact', '')}."
+        )
+
+    # Escalation warning
+    if escalating:
+        esc_names = [c["title"][:50] for c in escalating[:3]]
+        parts.append(
+            f"\n\n**Escalating Threats:** {len(escalating)} cluster(s) show increasing severity over the period"
+            f" \u2014 {', '.join(esc_names)}. These warrant close monitoring."
+        )
+
+    # Trend summary
+    if trending_up:
+        parts.append(
+            f"\n\n**Trending Up:** {', '.join(trending_up)} risks are increasing week-over-week."
+        )
+    if trending_down:
+        parts.append(
+            f" **Improving:** {', '.join(trending_down)} risks are declining."
+        )
+
+    return "".join(parts)
+
+
+# ── Actions ───────────────────────────────────────────────────────
+
+def _generate_actions(
+    clusters: list[dict],
+    trends: dict,
+    alert_count: int,
+) -> list[dict]:
+    """Generate prioritised, specific action items."""
+    actions: list[dict] = []
+
+    # Action 1-3: From top clusters
+    for cluster in clusters[:3]:
+        sev = cluster["max_severity"]
+        cat = cluster["category"]
+        entities = cluster.get("entities", [])[:3]
+        entities_text = ", ".join(entities) if entities else "affected entities"
+        trend = cluster.get("severity_trend", "stable")
+        regions = cluster.get("regions", [])[:2]
+        region_text = f" in {', '.join(regions)}" if regions and regions != ["Global"] else ""
+
+        if sev >= 8:
+            urgency = "URGENT"
+            action = (
+                f"Escalate {cat} risk cluster to senior management: "
+                f"\"{cluster['title'][:60]}\" (severity {sev}/10, "
+                f"{cluster['risk_count']} signals). "
+                f"Review exposure to {entities_text}{region_text}."
+            )
+        elif sev >= 6:
+            urgency = "REVIEW"
+            escalating_note = " Severity is escalating." if trend == "escalating" else ""
+            action = (
+                f"Conduct detailed assessment of {cat} risks involving {entities_text}{region_text}. "
+                f"{cluster['risk_count']} related signals identified.{escalating_note}"
+            )
+        else:
+            urgency = "MONITOR"
+            action = (
+                f"Add {cat} risks for {entities_text}{region_text} to monitoring watchlist. "
+                f"{cluster['risk_count']} signals at moderate severity."
+            )
+
+        actions.append({
+            "urgency": urgency,
+            "text": action,
+            "cluster_title": cluster["title"],
+            "category": cat,
+            "severity": sev,
+            "risk_count": cluster["risk_count"],
+            "risk_ids": cluster.get("risk_ids", []),
+        })
+
+    # Action 4: From trending categories
+    trending_up = [(cat, t) for cat, t in trends.items() if t["direction"] == "up"]
+    trending_up.sort(key=lambda x: x[1]["change_pct"], reverse=True)
+    if trending_up:
+        cat, t = trending_up[0]
+        actions.append({
+            "urgency": "REVIEW",
+            "text": (
+                f"Investigate rising {cat} risk volume: "
+                f"{t['this_week']} risks this week vs {t['last_week']} last week "
+                f"(+{t['change_pct']}%). Determine if this reflects a systemic shift."
+            ),
+            "category": cat,
+            "severity": 0,
+            "risk_count": t["this_week"],
+            "risk_ids": [],
+        })
+
+    # Action 5: Alert management
+    if alert_count > 0:
+        actions.append({
+            "urgency": "REVIEW" if alert_count < 5 else "URGENT",
+            "text": (
+                f"Triage {alert_count} critical alert(s) from the past 7 days. "
+                f"Ensure all are acknowledged and assigned for investigation."
+            ),
+            "category": "alerts",
+            "severity": 0,
+            "risk_count": alert_count,
+            "risk_ids": [],
+        })
+
+    return actions

@@ -1,0 +1,31 @@
+timestamp,incident_id,category,system_affected,severity,duration_minutes,impact_description,root_cause,resolved
+2026-03-09T09:00:00,OPS-2026-0001,process_failure,customer_portal,low,202,Batch processing failure causing delayed risk calculations,software_bug,True
+2026-03-01T11:00:00,OPS-2026-0002,compliance_breach,customer_portal,low,271,Batch processing failure causing delayed risk calculations,capacity_exceeded,True
+2026-03-04T21:00:00,OPS-2026-0003,third_party_failure,core_banking,high,324,Data feed interruption from external market data provider,capacity_exceeded,True
+2026-03-08T16:00:00,OPS-2026-0004,process_failure,risk_engine,high,346,Customer-facing portal unavailable during maintenance window,network_issue,False
+2026-03-08T10:00:00,OPS-2026-0005,process_failure,risk_engine,medium,103,Customer-facing portal unavailable during maintenance window,capacity_exceeded,False
+2026-03-08T05:00:00,OPS-2026-0006,compliance_breach,payment_gateway,high,212,Batch processing failure causing delayed risk calculations,vendor_issue,True
+2026-03-04T05:00:00,OPS-2026-0007,process_failure,payment_gateway,critical,407,Batch processing failure causing delayed risk calculations,configuration_error,True
+2026-03-05T23:00:00,OPS-2026-0008,third_party_failure,customer_portal,medium,266,Customer-facing portal unavailable during maintenance window,vendor_issue,True
+2026-03-08T00:00:00,OPS-2026-0009,system_outage,trading_platform,high,52,Temporary loss of access to risk reporting dashboard,capacity_exceeded,True
+2026-03-03T09:00:00,OPS-2026-0010,data_breach,payment_gateway,low,28,Temporary loss of access to risk reporting dashboard,database_failover,True
+2026-03-05T20:00:00,OPS-2026-0011,third_party_failure,data_warehouse,medium,372,Unauthorized access attempt detected and blocked,database_failover,False
+2026-03-05T06:00:00,OPS-2026-0012,data_breach,payment_gateway,low,462,Payment processing delayed affecting customer transactions,vendor_issue,False
+2026-03-03T08:00:00,OPS-2026-0013,data_breach,data_warehouse,critical,30,Batch processing failure causing delayed risk calculations,software_bug,True
+2026-03-05T20:00:00,OPS-2026-0014,data_breach,customer_portal,high,391,Customer-facing portal unavailable during maintenance window,configuration_error,False
+2026-03-09T20:00:00,OPS-2026-0015,human_error,customer_portal,medium,385,Customer-facing portal unavailable during maintenance window,database_failover,True
+2026-03-09T00:00:00,OPS-2026-0016,data_breach,data_warehouse,high,397,Batch processing failure causing delayed risk calculations,database_failover,True
+2026-03-03T22:00:00,OPS-2026-0017,third_party_failure,core_banking,high,125,Data feed interruption from external market data provider,network_issue,True
+2026-03-10T12:00:00,OPS-2026-0018,human_error,core_banking,medium,82,Temporary loss of access to risk reporting dashboard,database_failover,True
+2026-03-08T12:00:00,OPS-2026-0019,data_breach,core_banking,critical,213,Data feed interruption from external market data provider,configuration_error,False
+2026-03-05T10:00:00,OPS-2026-0020,system_outage,payment_gateway,critical,204,Batch processing failure causing delayed risk calculations,capacity_exceeded,True
+2026-03-10T03:00:00,OPS-2026-0021,human_error,customer_portal,critical,8,Data feed interruption from external market data provider,network_issue,False
+2026-03-10T02:00:00,OPS-2026-0022,third_party_failure,risk_engine,medium,254,Temporary loss of access to risk reporting dashboard,network_issue,False
+2026-03-06T04:00:00,OPS-2026-0023,system_outage,customer_portal,high,347,Unauthorized access attempt detected and blocked,vendor_issue,False
+2026-03-08T17:00:00,OPS-2026-0024,data_breach,customer_portal,medium,323,Batch processing failure causing delayed risk calculations,hardware_failure,False
+2026-03-07T07:00:00,OPS-2026-0025,human_error,data_warehouse,low,47,Unauthorized access attempt detected and blocked,database_failover,True
+2026-03-10T05:00:00,OPS-2026-0026,third_party_failure,payment_gateway,low,138,Customer-facing portal unavailable during maintenance window,network_issue,True
+2026-03-05T20:00:00,OPS-2026-0027,process_failure,trading_platform,critical,147,Customer-facing portal unavailable during maintenance window,network_issue,True
+2026-03-06T00:00:00,OPS-2026-0028,system_outage,data_warehouse,low,184,Temporary loss of access to risk reporting dashboard,capacity_exceeded,True
+2026-03-09T07:00:00,OPS-2026-0029,compliance_breach,core_banking,low,131,Temporary loss of access to risk reporting dashboard,vendor_issue,True
+2026-03-07T15:00:00,OPS-2026-0030,data_breach,payment_gateway,medium,247,Unauthorized access attempt detected and blocked,hardware_failure,True
