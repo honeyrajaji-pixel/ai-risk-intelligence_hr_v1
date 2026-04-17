@@ -58,9 +58,12 @@ export const useRiskStore = create<RiskState>((set, get) => ({
       if (filters.category) params.category = filters.category;
       if (filters.subcategory) params.subcategory = filters.subcategory;
       if (filters.min_severity) params.severity_min = filters.min_severity;
-      const { selectedRegions, selectedDomain } = useContextStore.getState();
-      if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
-      if (selectedDomain) params.domain = selectedDomain;
+      // Skip context store filters when viewing specific IDs (e.g. from scenario results)
+      if (!filters.ids) {
+        const { selectedRegions, selectedDomain } = useContextStore.getState();
+        if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
+        if (selectedDomain) params.domain = selectedDomain;
+      }
       if (filters.region) params.region = filters.region;
 
       const { data } = await api.get<PaginatedResponse<RiskItem>>("/risks", { params });

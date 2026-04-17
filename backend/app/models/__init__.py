@@ -15,6 +15,17 @@ from app.models.domain import Domain, DomainMicroVariable
 from app.models.kri_threshold import KRIThreshold
 from app.models.regulation import Regulation
 from app.models.scenario import Scenario
+from app.models.user import User, UserRole
+from app.models.audit_log import AuditLog
+from app.models.macro import (
+    MacroVariable,
+    MacroSeriesPoint,
+    MacroLink,
+    MacroMicroLink,
+    MicroVariableBaseline,
+    ShockScenario,
+    ShockRun,
+)
 
 __all__ = [
     "Base", "TimestampMixin",
@@ -35,4 +46,10 @@ __all__ = [
     "KRIThreshold",
     "Regulation",
     "Scenario",
+    "User", "UserRole",
+    "AuditLog",
+    "MacroVariable", "MacroSeriesPoint",
+    "MacroLink", "MacroMicroLink",
+    "MicroVariableBaseline",
+    "ShockScenario", "ShockRun",
 ]

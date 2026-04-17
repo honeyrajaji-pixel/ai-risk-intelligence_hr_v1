@@ -1,0 +1,31 @@
+{
+  "code": "sa_repo_rate",
+  "name": "SARB Repo Rate",
+  "unit": "percent",
+  "source": "South African Reserve Bank — Monetary Policy Committee Statements",
+  "source_url": "https://www.resbank.co.za/en/home/publications/statements/mpc-statements",
+  "last_updated": "2026-03-27",
+  "notes": "Effective rate after each MPC announcement. Values held until next MPC change.",
+  "points": [
+    {"date": "2020-01-16", "value": 6.25},
+    {"date": "2020-03-19", "value": 5.25},
+    {"date": "2020-04-14", "value": 4.25},
+    {"date": "2020-05-21", "value": 3.75},
+    {"date": "2020-07-23", "value": 3.50},
+    {"date": "2021-11-18", "value": 3.75},
+    {"date": "2022-01-27", "value": 4.00},
+    {"date": "2022-03-24", "value": 4.25},
+    {"date": "2022-05-19", "value": 4.75},
+    {"date": "2022-07-21", "value": 5.50},
+    {"date": "2022-09-22", "value": 6.25},
+    {"date": "2022-11-24", "value": 7.00},
+    {"date": "2023-01-26", "value": 7.25},
+    {"date": "2023-03-30", "value": 7.75},
+    {"date": "2023-05-25", "value": 8.25},
+    {"date": "2024-09-19", "value": 8.00},
+    {"date": "2024-11-21", "value": 7.75},
+    {"date": "2025-01-30", "value": 7.50},
+    {"date": "2025-05-29", "value": 7.25},
+    {"date": "2025-11-20", "value": 7.00}
+  ]
+}

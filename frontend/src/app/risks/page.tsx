@@ -31,7 +31,8 @@ export default function RisksPage() {
   // Apply IDs filter from URL (from briefing cluster "View Risks")
   useEffect(() => {
     if (idsParam) {
-      setFilters({ ids: idsParam, page: 1, page_size: 50 });
+      const idCount = idsParam.split(",").length;
+      setFilters({ ids: idsParam, page: 1, page_size: Math.max(idCount, 50) });
     } else if (filters.ids) {
       // Clear IDs filter if URL no longer has it
       setFilters({ ids: undefined });

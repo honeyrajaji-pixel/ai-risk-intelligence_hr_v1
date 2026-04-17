@@ -1,0 +1,809 @@
+"""Macro shock simulator API.
+
+Read endpoints (anyone):
+    GET  /macro/variables                       — list with current value
+    GET  /macro/variables/{code}/series         — historical timeseries
+    GET  /macro/links                           — full causal graph
+    GET  /insurance/micro-variables             — insurance micros + baselines
+    GET  /shock/scenarios                       — saved scenario templates
+
+Mutation endpoints:
+    POST /shock/run                             — run a shock synchronously
+    POST /shock/scenarios                       — save a scenario template
+    GET  /shock/runs/{run_id}                   — fetch a stored run
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.models.domain import Domain, DomainMicroVariable
+from app.models.kri_threshold import KRIThreshold
+from app.models.macro import (
+    MacroLink,
+    MacroMicroLink,
+    MacroSeriesPoint,
+    MacroVariable,
+    MicroVariableBaseline,
+    ShockRun,
+    ShockScenario,
+)
+
+
+# Two distinct routers — mounted at /macro and /shock by router.py.
+macro_router = APIRouter()
+shock_router = APIRouter()
+insurance_router = APIRouter()
+
+
+# ---------------------------------------------------------------------------
+# Pydantic schemas
+# ---------------------------------------------------------------------------
+
+class MacroVarOut(BaseModel):
+    code: str
+    name: str
+    tier: int
+    unit: str
+    cadence: str
+    is_user_shockable: bool
+    description: str | None = None
+    latest_value: float | None = None
+    latest_date: str | None = None
+
+
+class SeriesPointOut(BaseModel):
+    date: str
+    value: float
+
+
+class MacroLinkOut(BaseModel):
+    driver_code: str
+    target_code: str
+    elasticity_curated: float
+    elasticity_fitted: float | None
+    fit_r2: float | None
+    fit_sample_n: int | None
+    blend_weight_curated: float
+    lag_months: int
+    rationale: str
+    literature_ref: str | None = None
+
+
+class MicroVarOut(BaseModel):
+    slug: str
+    name: str
+    category: str | None
+    description: str | None = None
+    baseline_value: float | None = None
+    baseline_unit: str | None = None
+    baseline_as_of: str | None = None
+    source_doc: str | None = None
+    source_url: str | None = None
+    source_page: int | None = None
+    source_type: str | None = None
+    kri_green_max: float | None = None
+    kri_amber_max: float | None = None
+    kri_direction: str | None = None
+    kri_status_now: str | None = None  # "green" | "amber" | "red" against baseline
+
+
+class ShockSpec(BaseModel):
+    delta_pct: float | None = None
+    delta_abs: float | None = None
+
+
+class ShockRunRequest(BaseModel):
+    shocks: dict[str, ShockSpec] = Field(..., description="{macro_code: {delta_pct: ...}}")
+    horizon_months: int = Field(12, ge=3, le=36)
+    domain_slug: str = "insurance"
+    scenario_id: UUID | None = None
+
+
+class ShockScenarioOut(BaseModel):
+    id: UUID
+    name: str
+    description: str | None
+    shocks_json: dict
+    horizon_months: int
+    is_template: bool
+
+
+class ShockScenarioCreate(BaseModel):
+    name: str
+    description: str | None = None
+    shocks: dict[str, ShockSpec]
+    horizon_months: int = 12
+
+
+class ShockRunOut(BaseModel):
+    id: UUID
+    scenario_id: UUID | None
+    run_at: str
+    horizon_months: int
+    shocks_json: dict
+    macro_results_json: dict
+    micro_results_json: dict
+    summary_json: dict
+    narrative: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# /macro endpoints
+# ---------------------------------------------------------------------------
+
+@macro_router.get("/variables", response_model=list[MacroVarOut])
+async def list_macro_variables(db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(MacroVariable).order_by(MacroVariable.tier, MacroVariable.code))).scalars().all()
+    out: list[MacroVarOut] = []
+    for r in rows:
+        latest = (
+            await db.execute(
+                select(MacroSeriesPoint)
+                .where(MacroSeriesPoint.variable_id == r.id)
+                .order_by(MacroSeriesPoint.observed_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        out.append(
+            MacroVarOut(
+                code=r.code,
+                name=r.name,
+                tier=r.tier,
+                unit=r.unit,
+                cadence=r.cadence,
+                is_user_shockable=r.is_user_shockable,
+                description=r.description,
+                latest_value=float(latest.value) if latest else None,
+                latest_date=latest.observed_at.isoformat() if latest else None,
+            )
+        )
+    return out
+
+
+@macro_router.get("/variables/{code}/series", response_model=list[SeriesPointOut])
+async def get_macro_series(
+    code: str,
+    years: int = Query(10, ge=1, le=20),
+    db: AsyncSession = Depends(get_db),
+):
+    var = (
+        await db.execute(select(MacroVariable).where(MacroVariable.code == code))
+    ).scalar_one_or_none()
+    if var is None:
+        raise HTTPException(status_code=404, detail=f"Macro variable not found: {code}")
+
+    rows = (
+        await db.execute(
+            select(MacroSeriesPoint.observed_at, MacroSeriesPoint.value)
+            .where(MacroSeriesPoint.variable_id == var.id)
+            .order_by(MacroSeriesPoint.observed_at)
+        )
+    ).all()
+    return [SeriesPointOut(date=r.observed_at.isoformat(), value=float(r.value)) for r in rows]
+
+
+@macro_router.get("/links", response_model=list[MacroLinkOut])
+async def list_macro_links(db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(MacroLink))).scalars().all()
+    macro_ids = {l.driver_id for l in rows} | {l.target_id for l in rows}
+    macros = (
+        await db.execute(select(MacroVariable).where(MacroVariable.id.in_(macro_ids)))
+    ).scalars().all()
+    by_id = {m.id: m for m in macros}
+    return [
+        MacroLinkOut(
+            driver_code=by_id[l.driver_id].code,
+            target_code=by_id[l.target_id].code,
+            elasticity_curated=l.elasticity_curated,
+            elasticity_fitted=l.elasticity_fitted,
+            fit_r2=l.fit_r2,
+            fit_sample_n=l.fit_sample_n,
+            blend_weight_curated=l.blend_weight_curated,
+            lag_months=l.lag_months,
+            rationale=l.rationale,
+            literature_ref=l.literature_ref,
+        )
+        for l in rows
+    ]
+
+
+# ---------------------------------------------------------------------------
+# /insurance endpoints
+# ---------------------------------------------------------------------------
+
+@insurance_router.get("/micro-variables", response_model=list[MicroVarOut])
+async def list_insurance_micros(db: AsyncSession = Depends(get_db)):
+    domain = (
+        await db.execute(select(Domain).where(Domain.slug == "insurance"))
+    ).scalar_one_or_none()
+    if domain is None:
+        return []
+
+    micros = (
+        await db.execute(
+            select(DomainMicroVariable).where(DomainMicroVariable.domain_id == domain.id)
+        )
+    ).scalars().all()
+    micro_ids = [m.id for m in micros]
+    if not micro_ids:
+        return []
+
+    baselines_rows = (
+        await db.execute(
+            select(MicroVariableBaseline).where(MicroVariableBaseline.micro_id.in_(micro_ids))
+        )
+    ).scalars().all()
+    baselines = {b.micro_id: b for b in baselines_rows}
+
+    krilist = (
+        await db.execute(select(KRIThreshold).where(KRIThreshold.domain_id == domain.id))
+    ).scalars().all()
+    kris = {k.variable_slug: k for k in krilist}
+
+    from app.services.macro.kri_eval import evaluate_kri_status
+
+    out: list[MicroVarOut] = []
+    for m in micros:
+        b = baselines.get(m.id)
+        k = kris.get(m.slug)
+        status_now = (
+            evaluate_kri_status(b.value, k.green_max, k.amber_max, k.direction)
+            if (b is not None and k is not None)
+            else None
+        )
+        out.append(
+            MicroVarOut(
+                slug=m.slug,
+                name=m.name,
+                category=m.category,
+                description=m.description,
+                baseline_value=b.value if b else None,
+                baseline_unit=b.unit if b else None,
+                baseline_as_of=b.as_of_date.isoformat() if b else None,
+                source_doc=b.source_doc if b else None,
+                source_url=b.source_url if b else None,
+                source_page=b.source_page if b else None,
+                source_type=b.source_type if b else None,
+                kri_green_max=k.green_max if k else None,
+                kri_amber_max=k.amber_max if k else None,
+                kri_direction=k.direction if k else None,
+                kri_status_now=status_now,
+            )
+        )
+    return out
+
+
+# ---------------------------------------------------------------------------
+# /shock endpoints
+# ---------------------------------------------------------------------------
+
+@shock_router.get("/scenarios", response_model=list[ShockScenarioOut])
+async def list_shock_scenarios(db: AsyncSession = Depends(get_db)):
+    rows = (
+        await db.execute(
+            select(ShockScenario).order_by(ShockScenario.is_template.desc(), ShockScenario.name)
+        )
+    ).scalars().all()
+    return [
+        ShockScenarioOut(
+            id=r.id,
+            name=r.name,
+            description=r.description,
+            shocks_json=r.shocks_json,
+            horizon_months=r.horizon_months,
+            is_template=r.is_template,
+        )
+        for r in rows
+    ]
+
+
+@shock_router.post("/scenarios", response_model=ShockScenarioOut)
+async def create_shock_scenario(
+    payload: ShockScenarioCreate,
+    db: AsyncSession = Depends(get_db),
+):
+    shocks_dict = {k: v.model_dump(exclude_none=True) for k, v in payload.shocks.items()}
+    row = ShockScenario(
+        name=payload.name,
+        description=payload.description,
+        shocks_json=shocks_dict,
+        horizon_months=payload.horizon_months,
+        is_template=False,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return ShockScenarioOut(
+        id=row.id,
+        name=row.name,
+        description=row.description,
+        shocks_json=row.shocks_json,
+        horizon_months=row.horizon_months,
+        is_template=row.is_template,
+    )
+
+
+class ShockRunRequestExtended(ShockRunRequest):
+    generate_narrative: bool = True
+
+
+@shock_router.post("/run", response_model=ShockRunOut)
+async def run_shock_endpoint(
+    payload: ShockRunRequestExtended,
+    db: AsyncSession = Depends(get_db),
+):
+    """Execute a shock synchronously, persist the run, and (optionally)
+    generate an LLM narrative.
+
+    The simulator is fast (<200ms typical) so we run inline. The narrative
+    call adds ~2-4s and is wrapped in run_in_threadpool — if it fails (auth,
+    quota, etc) we still return the run.
+    """
+    from fastapi.concurrency import run_in_threadpool
+
+    from app.core.database import SyncSessionLocal
+    from app.services.macro.narrator import generate_narrative
+    from app.services.macro.simulator import run_shock
+
+    shocks_dict = {k: v.model_dump(exclude_none=True) for k, v in payload.shocks.items()}
+
+    def _run() -> dict:
+        sdb = SyncSessionLocal()
+        try:
+            return run_shock(
+                sdb,
+                shocks=shocks_dict,
+                horizon_months=payload.horizon_months,
+                domain_slug=payload.domain_slug,
+            )
+        finally:
+            sdb.close()
+
+    result = await run_in_threadpool(_run)
+
+    narrative_dict = None
+    if payload.generate_narrative:
+        narrative_dict = await run_in_threadpool(generate_narrative, result)
+
+    run = ShockRun(
+        scenario_id=payload.scenario_id,
+        run_at=datetime.now(timezone.utc),
+        horizon_months=payload.horizon_months,
+        shocks_json=shocks_dict,
+        macro_results_json=result["macro_results"],
+        micro_results_json=result["micro_results"],
+        summary_json=result["summary"],
+        narrative=json.dumps(narrative_dict) if narrative_dict else None,
+        elasticity_snapshot_json=result.get("elasticity_snapshot"),
+    )
+    db.add(run)
+    await db.commit()
+    await db.refresh(run)
+
+    return ShockRunOut(
+        id=run.id,
+        scenario_id=run.scenario_id,
+        run_at=run.run_at.isoformat(),
+        horizon_months=run.horizon_months,
+        shocks_json=run.shocks_json,
+        macro_results_json=run.macro_results_json,
+        micro_results_json=run.micro_results_json,
+        summary_json=run.summary_json,
+        narrative=run.narrative,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Run history + comparison + sankey
+# ---------------------------------------------------------------------------
+
+class ShockRunSummaryOut(BaseModel):
+    id: UUID
+    scenario_id: UUID | None
+    run_at: str
+    horizon_months: int
+    shock_count: int
+    breach_red: int = 0
+    breach_amber: int = 0
+    breach_green: int = 0
+    headline_motor_combined: float | None = None
+    headline_scr: float | None = None
+
+
+@shock_router.get("/runs", response_model=list[ShockRunSummaryOut])
+async def list_shock_runs(
+    limit: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(ShockRun).order_by(ShockRun.run_at.desc()).limit(limit)
+        )
+    ).scalars().all()
+    out: list[ShockRunSummaryOut] = []
+    for r in rows:
+        breach = (r.summary_json or {}).get("breach_count", {})
+        headlines = (r.summary_json or {}).get("headlines", {})
+        out.append(
+            ShockRunSummaryOut(
+                id=r.id,
+                scenario_id=r.scenario_id,
+                run_at=r.run_at.isoformat(),
+                horizon_months=r.horizon_months,
+                shock_count=len(r.shocks_json or {}),
+                breach_red=breach.get("red", 0),
+                breach_amber=breach.get("amber", 0),
+                breach_green=breach.get("green", 0),
+                headline_motor_combined=(
+                    headlines.get("motor_combined_ratio", {}).get("v")
+                    if isinstance(headlines, dict) else None
+                ),
+                headline_scr=(
+                    headlines.get("life_solvency_capital_ratio", {}).get("v")
+                    if isinstance(headlines, dict) else None
+                ),
+            )
+        )
+    return out
+
+
+class ShockCompareOut(BaseModel):
+    run_a: ShockRunOut
+    run_b: ShockRunOut
+    micro_diff: dict[str, dict]   # {slug: {a_v, b_v, delta_v, a_kri, b_kri}}
+    macro_diff: dict[str, dict]
+
+
+@shock_router.get("/compare", response_model=ShockCompareOut)
+async def compare_shock_runs(
+    a: UUID,
+    b: UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(select(ShockRun).where(ShockRun.id.in_([a, b])))
+    ).scalars().all()
+    by_id = {r.id: r for r in rows}
+    if a not in by_id or b not in by_id:
+        raise HTTPException(status_code=404, detail="One or both runs not found")
+    ra, rb = by_id[a], by_id[b]
+
+    def _last(rows: list[dict]) -> dict:
+        return rows[-1] if rows else {}
+
+    micro_diff: dict[str, dict] = {}
+    micro_keys = set(ra.micro_results_json) | set(rb.micro_results_json)
+    for k in micro_keys:
+        a_last = _last(ra.micro_results_json.get(k, []))
+        b_last = _last(rb.micro_results_json.get(k, []))
+        a_v = a_last.get("v")
+        b_v = b_last.get("v")
+        micro_diff[k] = {
+            "a_v": a_v,
+            "b_v": b_v,
+            "delta_v": (b_v - a_v) if (a_v is not None and b_v is not None) else None,
+            "a_kri": a_last.get("kri_status"),
+            "b_kri": b_last.get("kri_status"),
+            "category": a_last.get("category") or b_last.get("category"),
+        }
+
+    macro_diff: dict[str, dict] = {}
+    macro_keys = set(ra.macro_results_json) | set(rb.macro_results_json)
+    for k in macro_keys:
+        a_last = _last(ra.macro_results_json.get(k, []))
+        b_last = _last(rb.macro_results_json.get(k, []))
+        macro_diff[k] = {
+            "a_v": a_last.get("v"),
+            "b_v": b_last.get("v"),
+            "a_delta_pct": a_last.get("delta_pct"),
+            "b_delta_pct": b_last.get("delta_pct"),
+        }
+
+    def _to_out(r: ShockRun) -> ShockRunOut:
+        return ShockRunOut(
+            id=r.id, scenario_id=r.scenario_id, run_at=r.run_at.isoformat(),
+            horizon_months=r.horizon_months, shocks_json=r.shocks_json,
+            macro_results_json=r.macro_results_json,
+            micro_results_json=r.micro_results_json,
+            summary_json=r.summary_json, narrative=r.narrative,
+        )
+
+    return ShockCompareOut(
+        run_a=_to_out(ra), run_b=_to_out(rb),
+        micro_diff=micro_diff, macro_diff=macro_diff,
+    )
+
+
+class SankeyNode(BaseModel):
+    name: str
+    tier: int  # 0=shock root, 1=tier1 macro, 2=tier2 macro, 3=insurance micro
+    delta_pct: float | None = None
+    kri_status: str | None = None
+
+
+class SankeyLink(BaseModel):
+    source: int  # index into nodes
+    target: int
+    value: float  # absolute magnitude of contribution (% delta)
+    elasticity: float
+    lag_months: int
+    rationale: str | None = None
+
+
+class SankeyOut(BaseModel):
+    nodes: list[SankeyNode]
+    links: list[SankeyLink]
+
+
+@shock_router.get("/runs/{run_id}/sankey", response_model=SankeyOut)
+async def get_run_sankey(run_id: UUID, db: AsyncSession = Depends(get_db)):
+    """Build the cascade flow visualisation from a real shock-run + the
+    real macro/micro link graph stored in DB.
+    """
+    run = (await db.execute(select(ShockRun).where(ShockRun.id == run_id))).scalar_one_or_none()
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    # Load graph
+    macros = (await db.execute(select(MacroVariable))).scalars().all()
+    macro_by_code = {m.code: m for m in macros}
+    macro_by_id = {m.id: m for m in macros}
+
+    macro_links_rows = (await db.execute(select(MacroLink))).scalars().all()
+    micro_links_rows = (await db.execute(select(MacroMicroLink))).scalars().all()
+
+    # Domain micros
+    domain = (await db.execute(
+        select(Domain).where(Domain.slug == "insurance")
+    )).scalar_one_or_none()
+    micros = (
+        (await db.execute(
+            select(DomainMicroVariable).where(DomainMicroVariable.domain_id == domain.id)
+        )).scalars().all()
+        if domain else []
+    )
+    micro_by_id = {m.id: m for m in micros}
+    micro_by_slug = {m.slug: m for m in micros}
+
+    # Pull the deltas at horizon for every node
+    macro_results = run.macro_results_json or {}
+    micro_results = run.micro_results_json or {}
+
+    def _macro_horizon_delta(code: str) -> float:
+        rows = macro_results.get(code, [])
+        return rows[-1]["delta_pct"] if rows else 0.0
+
+    def _micro_horizon_delta(slug: str) -> float:
+        rows = micro_results.get(slug, [])
+        return rows[-1]["delta_pct"] if rows else 0.0
+
+    def _micro_horizon_kri(slug: str) -> str | None:
+        rows = micro_results.get(slug, [])
+        return rows[-1].get("kri_status") if rows else None
+
+    # --- Build nodes ---
+    # Order: shocked Tier-1, then Tier-2, then Insurance micros
+    nodes: list[SankeyNode] = []
+    node_index: dict[str, int] = {}
+
+    def _add_node(name: str, tier: int, delta_pct: float | None = None,
+                  kri_status: str | None = None) -> int:
+        if name in node_index:
+            return node_index[name]
+        node_index[name] = len(nodes)
+        nodes.append(SankeyNode(
+            name=name, tier=tier, delta_pct=delta_pct, kri_status=kri_status
+        ))
+        return node_index[name]
+
+    # Tier 1 (only those with non-zero delta at any period — keeps diagram clean)
+    tier1_codes = [c for c, m in macro_by_code.items() if m.tier == 1]
+    for code in tier1_codes:
+        d = _macro_horizon_delta(code)
+        if abs(d) > 0.01:
+            _add_node(code, tier=1, delta_pct=d)
+
+    # Tier 2
+    tier2_codes = [c for c, m in macro_by_code.items() if m.tier == 2]
+    for code in tier2_codes:
+        d = _macro_horizon_delta(code)
+        if abs(d) > 0.05:
+            _add_node(code, tier=2, delta_pct=d)
+
+    # Insurance micros
+    for m in micros:
+        d = _micro_horizon_delta(m.slug)
+        kri = _micro_horizon_kri(m.slug)
+        if abs(d) > 0.05 or kri in {"amber", "red"}:
+            _add_node(m.slug, tier=3, delta_pct=d, kri_status=kri)
+
+    # --- Build links — only those whose driver and target are present ---
+    links: list[SankeyLink] = []
+
+    for ml in macro_links_rows:
+        driver = macro_by_id.get(ml.driver_id)
+        target = macro_by_id.get(ml.target_id)
+        if not driver or not target:
+            continue
+        if driver.code not in node_index or target.code not in node_index:
+            continue
+        elasticity = ml.elasticity_curated if ml.elasticity_fitted is None else (
+            ml.blend_weight_curated * ml.elasticity_curated
+            + (1 - ml.blend_weight_curated) * ml.elasticity_fitted
+        )
+        driver_d = _macro_horizon_delta(driver.code)
+        # Magnitude of contribution this edge made to the target
+        magnitude = abs(driver_d * elasticity)
+        if magnitude < 0.01:
+            continue
+        links.append(SankeyLink(
+            source=node_index[driver.code],
+            target=node_index[target.code],
+            value=round(magnitude, 3),
+            elasticity=round(elasticity, 3),
+            lag_months=ml.lag_months,
+            rationale=ml.rationale,
+        ))
+
+    for ml in micro_links_rows:
+        macro = macro_by_id.get(ml.macro_id)
+        micro = micro_by_id.get(ml.micro_id)
+        if not macro or not micro:
+            continue
+        if macro.code not in node_index or micro.slug not in node_index:
+            continue
+        elasticity = ml.elasticity_curated if ml.elasticity_fitted is None else (
+            ml.blend_weight_curated * ml.elasticity_curated
+            + (1 - ml.blend_weight_curated) * ml.elasticity_fitted
+        )
+        driver_d = _macro_horizon_delta(macro.code)
+        magnitude = abs(driver_d * elasticity)
+        if magnitude < 0.01:
+            continue
+        links.append(SankeyLink(
+            source=node_index[macro.code],
+            target=node_index[micro.slug],
+            value=round(magnitude, 3),
+            elasticity=round(elasticity, 3),
+            lag_months=ml.lag_months,
+            rationale=ml.rationale,
+        ))
+
+    # Composite-derivation edges (constituent micro → composite micro).
+    # Composite KRIs are computed post-cascade from their constituents, so
+    # they have no direct macro→micro link. We surface the dependency here
+    # so click-to-focus correctly highlights them as downstream of the
+    # macros that drive their constituents.
+    from app.services.macro.simulator import COMPOSITE_RULES
+    for composite_slug, parts in COMPOSITE_RULES.items():
+        if composite_slug not in node_index:
+            continue
+        composite_d = _micro_horizon_delta(composite_slug)
+        for part_slug, weight in parts:
+            if part_slug not in node_index:
+                continue
+            part_d = _micro_horizon_delta(part_slug)
+            magnitude = abs(part_d * weight)
+            if magnitude < 0.01:
+                continue
+            links.append(SankeyLink(
+                source=node_index[part_slug],
+                target=node_index[composite_slug],
+                value=round(magnitude, 3),
+                elasticity=round(weight, 3),
+                lag_months=0,
+                rationale=f"Derivation rule: {composite_slug} weighted by {weight} from {part_slug}",
+            ))
+
+    return SankeyOut(nodes=nodes, links=links)
+
+
+@shock_router.get("/runs/{run_id}/trace", response_model=SankeyOut)
+async def get_run_trace(
+    run_id: UUID,
+    target: str = Query(..., description="node name (macro code or micro slug) to trace"),
+    direction: str = Query("upstream", pattern="^(upstream|downstream)$"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return only the sub-graph that flows INTO (or OUT OF) a specific node.
+
+    Used by the inline trace view in the Impact Analysis panel — much cleaner
+    than rendering the full cascade because it's only the relevant chain.
+    """
+    full = await get_run_sankey(run_id, db)
+
+    target_idx = next((i for i, n in enumerate(full.nodes) if n.name == target), None)
+    if target_idx is None:
+        raise HTTPException(404, detail=f"Target node not found in run: {target}")
+
+    visited: set[int] = {target_idx}
+    queue = [target_idx]
+    while queue:
+        cur = queue.pop(0)
+        for link in full.links:
+            if direction == "upstream" and link.target == cur and link.source not in visited:
+                visited.add(link.source)
+                queue.append(link.source)
+            elif direction == "downstream" and link.source == cur and link.target not in visited:
+                visited.add(link.target)
+                queue.append(link.target)
+
+    old_to_new = {old: new for new, old in enumerate(sorted(visited))}
+    new_nodes = [full.nodes[i] for i in sorted(visited)]
+    new_links = [
+        SankeyLink(
+            source=old_to_new[l.source],
+            target=old_to_new[l.target],
+            value=l.value,
+            elasticity=l.elasticity,
+            lag_months=l.lag_months,
+            rationale=l.rationale,
+        )
+        for l in full.links
+        if l.source in visited and l.target in visited
+    ]
+    return SankeyOut(nodes=new_nodes, links=new_links)
+
+
+@shock_router.post("/runs/{run_id}/narrate", response_model=ShockRunOut)
+async def narrate_existing_run(run_id: UUID, db: AsyncSession = Depends(get_db)):
+    """Generate (or regenerate) the LLM narrative for a previously-run shock."""
+    from fastapi.concurrency import run_in_threadpool
+    from app.services.macro.narrator import generate_narrative
+
+    run = (await db.execute(select(ShockRun).where(ShockRun.id == run_id))).scalar_one_or_none()
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    payload = {
+        "shocks": run.shocks_json,
+        "horizon_months": run.horizon_months,
+        "macro_results": run.macro_results_json,
+        "micro_results": run.micro_results_json,
+        "summary": run.summary_json,
+    }
+    narrative = await run_in_threadpool(generate_narrative, payload)
+    if narrative is None:
+        raise HTTPException(status_code=502, detail="LLM narrative generation failed")
+
+    run.narrative = json.dumps(narrative)
+    await db.commit()
+    await db.refresh(run)
+
+    return ShockRunOut(
+        id=run.id, scenario_id=run.scenario_id, run_at=run.run_at.isoformat(),
+        horizon_months=run.horizon_months, shocks_json=run.shocks_json,
+        macro_results_json=run.macro_results_json,
+        micro_results_json=run.micro_results_json,
+        summary_json=run.summary_json, narrative=run.narrative,
+    )
+
+
+@shock_router.get("/runs/{run_id}", response_model=ShockRunOut)
+async def get_shock_run(run_id: UUID, db: AsyncSession = Depends(get_db)):
+    row = (
+        await db.execute(select(ShockRun).where(ShockRun.id == run_id))
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Shock run not found")
+    return ShockRunOut(
+        id=row.id,
+        scenario_id=row.scenario_id,
+        run_at=row.run_at.isoformat(),
+        horizon_months=row.horizon_months,
+        shocks_json=row.shocks_json,
+        macro_results_json=row.macro_results_json,
+        micro_results_json=row.micro_results_json,
+        summary_json=row.summary_json,
+        narrative=row.narrative,
+    )

@@ -2,13 +2,14 @@
 
 import structlog
 import feedparser
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from time import mktime
 
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models.signal import RawSignal, SignalSource
-from app.ingestion.deduplicator import compute_content_hash, signal_exists
+from app.ingestion.deduplicator import compute_content_hash, signal_exists, is_semantically_duplicate
 from app.ingestion.sources import FeedSource
 
 logger = structlog.get_logger()
@@ -38,6 +39,9 @@ def fetch_feed(feed_source: FeedSource, db: Session) -> list[RawSignal]:
         return []
 
     new_signals = []
+    settings = get_settings()
+    max_age_cutoff = datetime.now(timezone.utc) - timedelta(days=settings.MAX_SIGNAL_AGE_DAYS)
+    skipped_old = 0
 
     for entry in feed.entries:
         title = getattr(entry, "title", "").strip()
@@ -51,6 +55,12 @@ def fetch_feed(feed_source: FeedSource, db: Session) -> list[RawSignal]:
         if not title:
             continue
 
+        # Reject signals older than max age
+        published_at = parse_published_date(entry)
+        if published_at and published_at < max_age_cutoff:
+            skipped_old += 1
+            continue
+
         # Use summary if content is empty
         if not content:
             content = title
@@ -60,12 +70,17 @@ def fetch_feed(feed_source: FeedSource, db: Session) -> list[RawSignal]:
         if signal_exists(db, content_hash):
             continue
 
+        # Semantic dedup: skip if a very similar signal already exists
+        if is_semantically_duplicate(title, content):
+            skipped_old += 1
+            continue
+
         signal = RawSignal(
             source=feed_source.source_type,
             source_url=getattr(entry, "link", None),
             title=title,
             content=content,
-            published_at=parse_published_date(entry),
+            published_at=published_at,
             content_hash=content_hash,
             metadata_json={
                 "feed_name": feed_source.name,
@@ -82,6 +97,7 @@ def fetch_feed(feed_source: FeedSource, db: Session) -> list[RawSignal]:
         name=feed_source.name,
         total_entries=len(feed.entries),
         new_signals=len(new_signals),
+        skipped_old=skipped_old,
     )
 
     return new_signals

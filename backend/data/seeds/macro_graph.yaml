@@ -1,0 +1,329 @@
+# Causal graph for the macro shock simulator.
+#
+# `macro_links` = Tier1 -> Tier2 (or Tier2 -> Tier2) propagation
+# `micro_links` = Tier1/Tier2 -> Insurance domain micro-variable
+#
+# `elasticity_curated` is the % change in the target per 1% change in the driver
+# (or per 1 percentage-point change for variables already in % units).
+# `lag_months` is the realistic transmission delay before the effect lands.
+# `rationale` and `literature_ref` are stored on the row so the analyst UI can
+# show the CRO why we used this number.
+
+# ============================================================
+# MACRO -> MACRO LINKS
+# ============================================================
+macro_links:
+
+  # ---- Brent oil cascade ----
+  - driver: brent_crude
+    target: sa_fuel_pump_price
+    elasticity_curated: 0.45
+    lag_months: 1
+    rationale: |
+      DMRE petrol price formula: ~70% of pump price is the Basic Fuel Price (BFP),
+      which moves 1:1 with USD-denominated crude. The fuel levy and RAF levy are
+      fixed in ZAR/litre and damp the elasticity to ~0.45 in pump-price terms
+      after retail/wholesale margin smoothing.
+    literature_ref: "DMRE Petrol Price Determination Methodology (2024 update)"
+
+  - driver: usd_zar
+    target: sa_fuel_pump_price
+    elasticity_curated: 0.55
+    lag_months: 1
+    rationale: |
+      The Basic Fuel Price is computed in USD then converted at the average
+      ZAR rate during the pricing window. ~55% of the pump price moves with
+      the ZAR after fixed levies are netted out.
+    literature_ref: "DMRE Petrol Price Determination Methodology"
+
+  - driver: sa_fuel_pump_price
+    target: sa_cpi_yoy
+    elasticity_curated: 0.045
+    lag_months: 1
+    rationale: |
+      Fuel has a ~3.93% direct weight in the SA CPI basket (StatsSA P0141
+      weights, Dec 2022 reweighting). A 10% pump price rise contributes
+      ~0.39% to headline CPI directly, plus indirect transport/food cost
+      effects bringing total to ~4.5%.
+    literature_ref: "StatsSA CPI Weights Manual 2023"
+
+  - driver: usd_zar
+    target: sa_cpi_yoy
+    elasticity_curated: 0.14
+    lag_months: 6
+    rationale: |
+      ZAR exchange rate pass-through to headline CPI in SA is estimated at
+      ~14% over a 12-month horizon, with peak transmission at 6 months.
+      Imported food, fuel, and durables are the main channels.
+    literature_ref: "Aron, Farrell, Muellbauer & Sinclair (2014), Journal of Development Studies; SARB Working Paper WP/16/02"
+
+  - driver: sa_cpi_yoy
+    target: sa_repo_rate
+    elasticity_curated: 1.5
+    lag_months: 2
+    rationale: |
+      SARB monetary policy reaction function approximates a Taylor rule with
+      coefficient ~1.5 on inflation deviation from the 4.5% mid-point of the
+      3-6% target band. SARB MPC meets every two months on average.
+    literature_ref: "Taylor (1993); SARB Monetary Policy Review (semi-annual)"
+
+  - driver: sa_repo_rate
+    target: sa_10y_bond_yield
+    elasticity_curated: 0.45
+    lag_months: 0
+    rationale: |
+      Front-end policy moves transmit to the long end with attenuation due
+      to term premium dynamics and global yield correlation. Empirically
+      ~45% of repo moves end up in 10Y nominal yield over the policy cycle.
+    literature_ref: "SARB Quarterly Bulletin yield curve analyses"
+
+  - driver: sa_10y_bond_yield
+    target: jse_allshare
+    elasticity_curated: -0.85
+    lag_months: 0
+    rationale: |
+      Higher discount rates compress equity valuations. SA equity market
+      duration ~12 years implies roughly -8.5% in JSE for +1% in 10Y yield
+      in pure DDM terms; partially offset by domestic bank/insurer earnings
+      uplift, netting to ~-0.85.
+    literature_ref: "Damodaran (2024) cost-of-equity primer; JSE Insights notes"
+
+  - driver: jse_allshare
+    target: jse_insurance
+    elasticity_curated: 0.75
+    lag_months: 0
+    rationale: |
+      JSE Insurance sub-index correlates ~0.75-0.85 with All-Share at daily
+      frequency, with insurance under-performing in commodity-led rallies
+      and out-performing in rates-driven moves.
+    literature_ref: "JSE sector beta methodology; rolling 5y daily correlation"
+
+  - driver: gpr_index
+    target: brent_crude
+    elasticity_curated: 0.18
+    lag_months: 0
+    rationale: |
+      Geopolitical risk shocks (war, sanctions) historically pass through to
+      Brent at ~15-20% of the % shock to the GPR index, concentrated in the
+      first month and decaying thereafter.
+    literature_ref: "Caldara & Iacoviello (2018), AER; Kilian (2009) oil shock decomposition"
+
+  - driver: gpr_index
+    target: usd_zar
+    elasticity_curated: 0.06
+    lag_months: 0
+    rationale: |
+      Risk-off episodes weaken EM currencies. ZAR has historically weakened
+      ~6% in % terms for a doubling (100% rise) of the GPR index.
+    literature_ref: "Caldara-Iacoviello GPR cross-country panel; SARB FX commentary"
+
+  - driver: gpr_index
+    target: global_reins_index
+    elasticity_curated: 0.12
+    lag_months: 6
+    rationale: |
+      Reinsurance pricing reacts to large geopolitical and cat events at the
+      next 1/1 or 1/4 renewal. Six-month lag captures the renewal cycle.
+    literature_ref: "Guy Carpenter post-event renewal commentary 2017-2024"
+
+
+# ============================================================
+# MACRO -> MICRO (Insurance) LINKS
+# ============================================================
+micro_links:
+
+  # ---------- SHORT-TERM INSURANCE - MOTOR ----------
+  - macro: usd_zar
+    micro: motor_claims_severity
+    business_line: motor
+    elasticity_curated: 0.25
+    lag_months: 3
+    rationale: |
+      ~50% of motor repair cost is imported parts (engines, electronics,
+      panels). ZAR depreciation flows to claim severity with ~3-month lag
+      due to inventory burn-through and panel beater repricing cycles.
+    literature_ref: "SAIA Annual Insurance Industry Report; ABSA Group AR2024 p.137"
+
+  - macro: brent_crude
+    micro: motor_claims_severity
+    business_line: motor
+    elasticity_curated: 0.05
+    lag_months: 2
+    rationale: |
+      Indirect channel via plastics, paint, and freight cost embedded in
+      parts. Small but non-zero direct elasticity.
+    literature_ref: "SAIA technical underwriting notes"
+
+  - macro: sa_cpi_yoy
+    micro: motor_claims_severity
+    business_line: motor
+    elasticity_curated: 0.6
+    lag_months: 1
+    rationale: |
+      Labour and overhead components of motor claims (~30% of severity) move
+      with general CPI. Each percentage point of CPI inflation lifts severity
+      by ~0.6%.
+    literature_ref: "Cummins & Outreville (1987); SAIA inflation pass-through"
+
+  - macro: sa_fuel_pump_price
+    micro: motor_claims_frequency
+    business_line: motor
+    elasticity_curated: -0.15
+    lag_months: 2
+    rationale: |
+      Higher fuel prices reduce discretionary driving (school runs, weekend
+      trips), lowering exposure and claim frequency. Effect is modest because
+      commuter driving is largely inelastic.
+    literature_ref: "Department of Transport SA travel surveys; UK ABI fuel-frequency studies"
+
+  - macro: sa_unemployment
+    micro: motor_claims_frequency
+    business_line: motor
+    elasticity_curated: 0.18
+    lag_months: 3
+    rationale: |
+      Higher unemployment correlates with higher theft and hijacking
+      frequency, partially offset by less commuting. Net positive on
+      total motor frequency at ~0.18 per percentage-point of unemployment.
+    literature_ref: "SAPS crime statistics; SAIA theft/hijack tracker"
+
+  - macro: sa_unemployment
+    micro: vehicle_theft_loss_ratio
+    business_line: motor
+    elasticity_curated: 0.35
+    lag_months: 3
+    rationale: |
+      Vehicle theft and hijacking loss ratio is more strongly tied to
+      unemployment than overall frequency. Each point of unemployment lifts
+      theft loss ratio by ~0.35 percentage points.
+    literature_ref: "SAPS Q-stats; SAIA vehicle crime annual report"
+
+
+  # ---------- SHORT-TERM INSURANCE - PROPERTY ----------
+  - macro: usd_zar
+    micro: property_repair_cost_index
+    business_line: property
+    elasticity_curated: 0.30
+    lag_months: 3
+    rationale: |
+      Steel, cement additives, electronics, and roofing materials are
+      ~40% imported. ZAR pass-through to property rebuild costs is ~30%.
+    literature_ref: "SAFCEC building cost indices; SAIA property segment notes"
+
+  - macro: sa_cpi_yoy
+    micro: property_repair_cost_index
+    business_line: property
+    elasticity_curated: 0.55
+    lag_months: 1
+    rationale: |
+      Labour and locally-sourced materials track CPI plus a sector premium
+      driven by skilled-labour scarcity.
+    literature_ref: "BER Building Cost Survey; StatsSA construction PPI"
+
+  - macro: global_reins_index
+    micro: reinsurance_cost_passthrough
+    business_line: property
+    elasticity_curated: 0.85
+    lag_months: 3
+    rationale: |
+      ABSA Insurance reinsurance treaties reset annually at 1/1 and 1/4.
+      Global rate-on-line moves transmit ~85% to ABSA's reinsurance bill,
+      scaled by ZAR (priced in USD).
+    literature_ref: "Guy Carpenter SA market commentary; ABSA AR2024 reinsurance note"
+
+  - macro: usd_zar
+    micro: reinsurance_cost_passthrough
+    business_line: property
+    elasticity_curated: 0.40
+    lag_months: 0
+    rationale: |
+      Reinsurance premiums denominated in USD; ZAR weakening lifts the
+      ZAR-equivalent cost roughly 1:1 on the USD-priced layers (~40% of book).
+    literature_ref: "ABSA AR2024 currency exposure note; FSCA insurer returns"
+
+
+  # ---------- LIFE INSURANCE ----------
+  - macro: sa_10y_bond_yield
+    micro: life_liability_value
+    business_line: life
+    elasticity_curated: -8.5
+    lag_months: 0
+    rationale: |
+      Modified duration of ABSA Life liabilities ~10-12 years. -1 percentage
+      point in long yield raises BEL (best-estimate liabilities) by ~8.5%.
+      Sign is negative (yield down -> liability up).
+    literature_ref: "Solvency II Technical Specifications; ASISA discount rate guidance"
+
+  - macro: sa_10y_bond_yield
+    micro: life_asset_value
+    business_line: life
+    elasticity_curated: -2.5
+    lag_months: 0
+    rationale: |
+      Backing assets are ~50% bonds (modified duration ~6) and 30% equity.
+      Bond price drop dominates short-term mark-to-market.
+    literature_ref: "ABSA Life investment policy; ASISA balanced fund composition"
+
+  - macro: jse_allshare
+    micro: life_asset_value
+    business_line: life
+    elasticity_curated: 0.30
+    lag_months: 0
+    rationale: |
+      ~30% equity allocation means a 1% JSE move equals a 0.3% asset
+      mark-to-market move on the backing book.
+    literature_ref: "ABSA Life investment composition disclosure"
+
+  - macro: sa_unemployment
+    micro: life_lapse_rate
+    business_line: life
+    elasticity_curated: 0.40
+    lag_months: 6
+    rationale: |
+      Households cancel cover under financial stress. Each point of
+      unemployment historically lifts life lapse rate by ~0.4 percentage
+      points with a 6-month delay.
+    literature_ref: "ASISA Life and Disability Statistics 2010-2023; FSB lapse experience studies"
+
+  - macro: sa_cpi_yoy
+    micro: life_lapse_rate
+    business_line: life
+    elasticity_curated: 0.20
+    lag_months: 3
+    rationale: |
+      Real-income squeeze from inflation drives cancellations independently
+      of unemployment.
+    literature_ref: "ASISA Life and Disability Statistics; OUTsurance/Sanlam lapse commentary"
+
+  - macro: sa_repo_rate
+    micro: investment_portfolio_yield
+    business_line: investments
+    elasticity_curated: 0.60
+    lag_months: 1
+    rationale: |
+      ~60% of new-money yield on the insurance investment book repricies
+      with the repo rate within one quarter. Long-duration legacy holdings
+      damp the elasticity below 1.
+    literature_ref: "ABSA AR2024 investment portfolio yield disclosure"
+
+
+  # ---------- CROSS-CUTTING ----------
+  - macro: sa_cpi_yoy
+    micro: operating_expense_ratio
+    business_line: cross_cutting
+    elasticity_curated: 0.30
+    lag_months: 6
+    rationale: |
+      Wages and rent track CPI with a ~6-month lag (annual review cycles).
+      Total OPEX ratio elasticity to CPI is ~0.3 due to fixed-cost dilution.
+    literature_ref: "ABSA AR2024 expense ratio disclosure; industry comp analysis"
+
+  - macro: usd_zar
+    micro: operating_expense_ratio
+    business_line: cross_cutting
+    elasticity_curated: 0.05
+    lag_months: 6
+    rationale: |
+      IT, SaaS, and professional fees with USD components (~10% of OPEX)
+      reprice on contract renewal.
+    literature_ref: "ABSA AR2024 IT spend disclosure"

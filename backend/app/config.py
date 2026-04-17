@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     # NewsAPI
     NEWSAPI_KEY: str = ""
 
+    # Authentication
+    JWT_SECRET_KEY: str = "change-me-in-production-use-a-real-secret"
+    JWT_ALGORITHM: str = "HS256"
+    JWT_EXPIRY_MINUTES: int = 480  # 8 hours
+
+    # Signal ingestion
+    MAX_SIGNAL_AGE_DAYS: int = 90  # Reject signals published older than this
+
     model_config = {"env_file": ("../.env", ".env"), "extra": "ignore"}
 
 

@@ -32,6 +32,7 @@ class OrchestratorState(TypedDict):
     signal_title: str
     signal_content: str
     signal_metadata: dict
+    signal_published_at: str | None  # ISO 8601 timestamp from source
     route_decision: str
     agent_results: Annotated[list[AgentResult], add]
     final_risk_item: dict | None

@@ -2,6 +2,7 @@
 
 import json
 import structlog
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from langgraph.graph import StateGraph, END
@@ -19,6 +20,32 @@ from app.agents.fraud_analyst import fraud_analyst_app
 from app.agents.internal_risk_analyst import internal_risk_analyst_app
 
 logger = structlog.get_logger()
+
+def _recency_modifier(published_at_str: str | None) -> int:
+    """Return a severity adjustment (-2 to +1) based on signal age.
+
+    Very recent signals (< 48h) get a +1 boost.
+    Signals older than 30 days get a -1 penalty.
+    Signals older than 60 days get a -2 penalty.
+    """
+    if not published_at_str:
+        return 0
+    try:
+        published = datetime.fromisoformat(published_at_str)
+        if published.tzinfo is None:
+            published = published.replace(tzinfo=timezone.utc)
+        age_days = (datetime.now(timezone.utc) - published).days
+        if age_days <= 2:
+            return 1   # Breaking news boost
+        elif age_days <= 30:
+            return 0   # Normal
+        elif age_days <= 60:
+            return -1  # Aging, less urgent
+        else:
+            return -2  # Stale
+    except (ValueError, TypeError):
+        return 0
+
 
 AGENT_MAP = {
     "news_analyst": news_analyst_app,
@@ -102,13 +129,17 @@ def aggregate_results(state: OrchestratorState) -> dict:
             "error": "No agent results to aggregate",
         }
 
+    # Apply recency modifier to severity
+    recency_mod = _recency_modifier(state.get("signal_published_at"))
+
     if len(results) == 1:
         r = results[0]
+        adjusted_severity = max(1, min(10, r["severity"] + recency_mod))
         risk_item = {
             "category": r["risk_category"],
             "subcategory": r.get("subcategory"),
             "tags": r.get("tags", []),
-            "severity": r["severity"],
+            "severity": adjusted_severity,
             "confidence": r["confidence"],
             "title": state["signal_title"][:100],
             "summary": r["summary"],
@@ -117,6 +148,8 @@ def aggregate_results(state: OrchestratorState) -> dict:
             "sentiment": r["sentiment"],
             "agent_used": r["agent_name"],
         }
+        if recency_mod != 0:
+            logger.info("recency_adjustment", original=r["severity"], adjusted=adjusted_severity, modifier=recency_mod)
         return {"final_risk_item": risk_item}
 
     # Multiple results — use LLM to aggregate
@@ -156,11 +189,13 @@ def aggregate_results(state: OrchestratorState) -> dict:
         merged_tags.update(r.get("tags", []))
     merged_tags.update(agg.get("tags", []))
 
+    base_severity = agg.get("severity", max(r["severity"] for r in results))
+    adjusted_severity = max(1, min(10, base_severity + recency_mod))
     risk_item = {
         "category": agg.get("category", results[0]["risk_category"]),
         "subcategory": agg.get("subcategory", results[0].get("subcategory")),
         "tags": list(merged_tags),
-        "severity": agg.get("severity", max(r["severity"] for r in results)),
+        "severity": adjusted_severity,
         "confidence": agg.get("confidence", max(r["confidence"] for r in results)),
         "title": agg.get("title", state["signal_title"][:100]),
         "summary": agg.get("summary", results[0]["summary"]),
@@ -169,6 +204,8 @@ def aggregate_results(state: OrchestratorState) -> dict:
         "sentiment": agg.get("sentiment", results[0]["sentiment"]),
         "agent_used": ",".join(r["agent_name"] for r in results),
     }
+    if recency_mod != 0:
+        logger.info("recency_adjustment", original=base_severity, adjusted=adjusted_severity, modifier=recency_mod)
 
     logger.info(
         "results_aggregated",

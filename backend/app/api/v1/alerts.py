@@ -1,16 +1,19 @@
 from uuid import UUID
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Query, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select, func, cast, String
 from sqlalchemy.ext.asyncio import AsyncSession
 import structlog
 
 from app.core.database import get_db
+from app.core.auth import get_current_user
 from app.models.alert import Alert, AlertStatus
+from app.models.audit_log import AuditLog
 from app.models.notification import Notification, NotificationType
 from app.models.risk import RiskItem
+from app.models.user import User
 
 logger = structlog.get_logger()
 
@@ -95,7 +98,13 @@ async def alert_counts(
 
 
 @router.patch("/{alert_id}")
-async def update_alert(alert_id: UUID, update: AlertUpdate, db: AsyncSession = Depends(get_db)):
+async def update_alert(
+    alert_id: UUID,
+    update: AlertUpdate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
+):
     result = await db.execute(select(Alert).where(Alert.id == alert_id))
     alert = result.scalar_one_or_none()
     if not alert:
@@ -199,6 +208,23 @@ async def update_alert(alert_id: UUID, update: AlertUpdate, db: AsyncSession = D
 
     elif update.acknowledged_by is not None:
         alert.acknowledged_by = update.acknowledged_by
+
+    # Audit log for alert mutations
+    if action_description:
+        audit = AuditLog(
+            user_id=current_user.id if current_user else None,
+            user_email=current_user.email if current_user else update.acknowledged_by,
+            action="alert_status_change",
+            resource_type="alert",
+            resource_id=str(alert_id),
+            details={
+                "previous_status": previous_status,
+                "new_status": new_status.value if new_status else None,
+                "description": action_description,
+            },
+            ip_address=request.client.host if request.client else None,
+        )
+        db.add(audit)
 
     await db.commit()
     await db.refresh(alert)

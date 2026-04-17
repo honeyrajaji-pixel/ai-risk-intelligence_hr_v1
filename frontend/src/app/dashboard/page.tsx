@@ -30,12 +30,10 @@ export default function DashboardPage() {
         </p>
       </div>
 
+      {/* 1. KPIs */}
       <StatCards summary={summary} />
 
-      <BriefingSummaryWidget />
-
-      <CommandCenter />
-
+      {/* 2. Charts & visuals */}
       <div className="flex items-center justify-end gap-1.5 -mb-4">
         <span className="text-[10px] text-muted-foreground">Date by:</span>
         <div className="flex rounded-md border border-border overflow-hidden">
@@ -69,7 +67,14 @@ export default function DashboardPage() {
 
       <RiskThemesChart data={themeData} />
 
+      {/* 3. Latest Intelligence Brief */}
+      <BriefingSummaryWidget />
+
+      {/* 4. Top Risks */}
       <TopRiskCards risks={topRisks} />
+
+      {/* 5. Pipeline Command Center */}
+      <CommandCenter />
     </div>
   );
 }

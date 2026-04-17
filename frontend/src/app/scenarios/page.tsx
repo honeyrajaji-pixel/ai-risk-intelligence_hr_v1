@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useScenarioStore } from "@/stores/useScenarioStore";
 import Card from "@/components/shared/Card";
 import Badge from "@/components/shared/Badge";
@@ -19,10 +19,15 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowDown,
+  ArrowUpRight,
   Minus,
   BarChart3,
   Zap,
   Target,
+  Eye,
+  Plus,
+  X,
+  Trash2,
 } from "lucide-react";
 
 /* ------------------------------------------------------------------ */
@@ -123,9 +128,60 @@ function isDegraded(current: string | null, projected: string | null): boolean {
 /*  Direction arrow                                                    */
 /* ------------------------------------------------------------------ */
 function DirectionArrow({ direction }: { direction: string }) {
-  if (direction === "increasing") return <ArrowUp className="h-3.5 w-3.5 text-red-500" />;
-  if (direction === "decreasing") return <ArrowDown className="h-3.5 w-3.5 text-green-500" />;
+  if (direction === "increase" || direction === "stress")
+    return <ArrowUp className="h-3.5 w-3.5 text-red-500" />;
+  if (direction === "decrease")
+    return <ArrowDown className="h-3.5 w-3.5 text-green-500" />;
+  if (direction === "volatile")
+    return <ArrowUpRight className="h-3.5 w-3.5 text-amber-500" />;
   return <Minus className="h-3.5 w-3.5 text-muted-foreground" />;
+}
+
+/* ------------------------------------------------------------------ */
+/*  KRI Threshold Bar (mini version of Risk Appetite)                  */
+/* ------------------------------------------------------------------ */
+function ThresholdBar({
+  currentValue,
+  projectedValue,
+  greenMax,
+  amberMax,
+}: {
+  currentValue: number | null;
+  projectedValue: number | null;
+  greenMax: number | null;
+  amberMax: number | null;
+}) {
+  if (greenMax == null || amberMax == null) return null;
+  const scaleMax = Math.max(greenMax, amberMax) * 1.4;
+
+  return (
+    <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-red-500/20">
+      <div
+        className="absolute h-full bg-amber-500/30"
+        style={{ width: `${(amberMax / scaleMax) * 100}%` }}
+      />
+      <div
+        className="absolute h-full bg-green-500/40"
+        style={{ width: `${(greenMax / scaleMax) * 100}%` }}
+      />
+      {/* Current value marker */}
+      {currentValue != null && (
+        <div
+          className="absolute top-0 h-full w-0.5 bg-foreground/60"
+          style={{ left: `${Math.min((currentValue / scaleMax) * 100, 100)}%` }}
+          title={`Current: ${currentValue}`}
+        />
+      )}
+      {/* Projected value marker */}
+      {projectedValue != null && projectedValue !== currentValue && (
+        <div
+          className="absolute top-0 h-full w-1 bg-red-600 rounded-full"
+          style={{ left: `${Math.min((projectedValue / scaleMax) * 100, 100)}%` }}
+          title={`Projected: ${projectedValue}`}
+        />
+      )}
+    </div>
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -136,12 +192,13 @@ export default function ScenariosPage() {
     scenarios,
     result,
     loading,
-    running,
+    runningId,
     error,
     fetchScenarios,
     runScenario,
     clearResult,
   } = useScenarioStore();
+  const [showCreateForm, setShowCreateForm] = useState(false);
 
   useEffect(() => {
     fetchScenarios();
@@ -151,7 +208,7 @@ export default function ScenariosPage() {
   if (error) {
     return (
       <div className="space-y-6">
-        <Header />
+        <Header onCreateClick={() => setShowCreateForm(true)} />
         <Card className="border-red-300 dark:border-red-700">
           <div className="flex items-center gap-3 p-4 text-red-600 dark:text-red-400">
             <AlertTriangle className="h-5 w-5" />
@@ -166,7 +223,7 @@ export default function ScenariosPage() {
   if (loading) {
     return (
       <div className="space-y-6">
-        <Header />
+        <Header onCreateClick={() => setShowCreateForm(true)} />
         <LoadingSpinner />
       </div>
     );
@@ -180,7 +237,11 @@ export default function ScenariosPage() {
   /* ---- Library view ---- */
   return (
     <div className="space-y-6">
-      <Header />
+      <Header onCreateClick={() => setShowCreateForm(true)} />
+
+      {showCreateForm && (
+        <CreateScenarioForm onClose={() => setShowCreateForm(false)} />
+      )}
 
       {scenarios.length === 0 ? (
         <EmptyState message="No scenario templates found. Seed the database to get started." />
@@ -191,7 +252,8 @@ export default function ScenariosPage() {
               key={sc.id}
               scenario={sc}
               onRun={() => runScenario(sc.id)}
-              running={running}
+              running={runningId === sc.id}
+              disabled={runningId !== null}
             />
           ))}
         </div>
@@ -203,14 +265,151 @@ export default function ScenariosPage() {
 /* ------------------------------------------------------------------ */
 /*  Header                                                             */
 /* ------------------------------------------------------------------ */
-function Header() {
+function Header({ onCreateClick }: { onCreateClick: () => void }) {
   return (
-    <div>
-      <h1 className="text-2xl font-bold text-foreground">Scenario Simulation</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        What-if analysis powered by risk intelligence
-      </p>
+    <div className="flex items-start justify-between gap-4">
+      <div>
+        <h1 className="text-2xl font-bold text-foreground">Scenario Simulation</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          What-if analysis powered by risk intelligence and KRI thresholds
+        </p>
+      </div>
+      <button
+        onClick={onCreateClick}
+        className="flex shrink-0 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+      >
+        <Plus className="h-4 w-4" />
+        New Scenario
+      </button>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Create scenario form                                               */
+/* ------------------------------------------------------------------ */
+function CreateScenarioForm({ onClose }: { onClose: () => void }) {
+  const { createScenario } = useScenarioStore();
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [triggerType, setTriggerType] = useState("custom");
+  const [keywords, setKeywords] = useState("");
+  const [categories, setCategories] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !keywords.trim()) return;
+    setSubmitting(true);
+    await createScenario({
+      name: name.trim(),
+      description: description.trim(),
+      trigger_type: triggerType,
+      search_keywords: keywords.split(",").map((k) => k.trim()).filter(Boolean),
+      search_categories: categories ? categories.split(",").map((c) => c.trim()).filter(Boolean) : [],
+    });
+    setSubmitting(false);
+    onClose();
+  };
+
+  return (
+    <Card>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-foreground">Create Custom Scenario</h2>
+          <button type="button" onClick={onClose} className="rounded p-1 hover:bg-accent">
+            <X className="h-4 w-4 text-muted-foreground" />
+          </button>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">
+              Scenario Name *
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g., Oil Price Spike $120/bbl"
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-primary"
+              required
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-muted-foreground">
+              Trigger Type
+            </label>
+            <select
+              value={triggerType}
+              onChange={(e) => setTriggerType(e.target.value)}
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              {Object.entries(TRIGGER_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-muted-foreground">
+            Description
+          </label>
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Describe the scenario and its expected impact..."
+            rows={2}
+            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-primary"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-muted-foreground">
+            Search Keywords * (comma-separated)
+          </label>
+          <input
+            type="text"
+            value={keywords}
+            onChange={(e) => setKeywords(e.target.value)}
+            placeholder="e.g., oil, energy, fuel, petroleum"
+            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-primary"
+            required
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-muted-foreground">
+            Risk Categories (comma-separated, optional)
+          </label>
+          <input
+            type="text"
+            value={categories}
+            onChange={(e) => setCategories(e.target.value)}
+            placeholder="e.g., market_risk, credit_risk"
+            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-primary"
+          />
+        </div>
+
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-border px-4 py-2 text-sm text-muted-foreground hover:bg-accent"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={submitting || !name.trim() || !keywords.trim()}
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          >
+            {submitting ? "Creating..." : "Create & Add to Library"}
+          </button>
+        </div>
+      </form>
+    </Card>
   );
 }
 
@@ -221,11 +420,14 @@ function ScenarioCard({
   scenario,
   onRun,
   running,
+  disabled,
 }: {
   scenario: any;
   onRun: () => void;
   running: boolean;
+  disabled: boolean;
 }) {
+  const { deleteScenario } = useScenarioStore();
   const TriggerIcon = TRIGGER_ICONS[scenario.trigger_type] || Settings;
   const triggerVariant = TRIGGER_COLORS[scenario.trigger_type] || "default";
   const triggerLabel = TRIGGER_LABELS[scenario.trigger_type] || scenario.trigger_type;
@@ -243,11 +445,23 @@ function ScenarioCard({
               {scenario.name}
             </h3>
           </div>
+          {!scenario.is_template && (
+            <button
+              onClick={() => deleteScenario(scenario.id)}
+              className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              title="Delete scenario"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Trigger badge */}
         <div className="mb-3">
           <Badge variant={triggerVariant}>{triggerLabel}</Badge>
+          {scenario.is_template && (
+            <span className="ml-2 text-[10px] text-muted-foreground">Template</span>
+          )}
         </div>
 
         {/* Description */}
@@ -278,7 +492,7 @@ function ScenarioCard({
       {/* Run button */}
       <button
         onClick={onRun}
-        disabled={running}
+        disabled={disabled}
         className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {running ? (
@@ -331,7 +545,7 @@ function ResultView({
       </div>
 
       {/* Stats row */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-4 gap-4">
         <Card>
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-500/10">
@@ -350,14 +564,25 @@ function ResultView({
             </div>
             <div>
               <p className="text-2xl font-bold text-foreground">{result.kri_breaches}</p>
-              <p className="text-xs text-muted-foreground">KRI Breaches</p>
+              <p className="text-xs text-muted-foreground">New KRI Breaches</p>
             </div>
           </div>
         </Card>
         <Card>
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-500/10">
-              <BarChart3 className="h-5 w-5 text-amber-500" />
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+            </div>
+            <div>
+              <p className="text-2xl font-bold text-foreground">{result.total_degraded || 0}</p>
+              <p className="text-xs text-muted-foreground">KRI Degradations</p>
+            </div>
+          </div>
+        </Card>
+        <Card>
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-purple-500/10">
+              <BarChart3 className="h-5 w-5 text-purple-500" />
             </div>
             <div>
               <p className="text-2xl font-bold text-foreground">{affectedDomains}</p>
@@ -370,7 +595,7 @@ function ResultView({
       {/* Narrative */}
       {result.narrative && (
         <Card>
-          <h2 className="mb-2 text-sm font-semibold text-foreground">AI Narrative</h2>
+          <h2 className="mb-2 text-sm font-semibold text-foreground">AI Analysis</h2>
           <p className="text-sm leading-relaxed text-muted-foreground whitespace-pre-line">
             {result.narrative}
           </p>
@@ -380,7 +605,7 @@ function ResultView({
       {/* Domain impact cards */}
       {domainEntries.length > 0 && (
         <div className="space-y-4">
-          <h2 className="text-lg font-semibold text-foreground">Domain Impacts</h2>
+          <h2 className="text-lg font-semibold text-foreground">Domain Impact Analysis</h2>
           <div className="grid gap-4 lg:grid-cols-2">
             {domainEntries.map(([domain, impact]) => (
               <DomainImpactCard key={domain} domain={domain} impact={impact} />
@@ -394,10 +619,10 @@ function ResultView({
         <div className="flex justify-end">
           <Link
             href={`/risks?ids=${result.matched_risk_ids.join(",")}`}
-            className="flex items-center gap-2 rounded-lg border border-primary bg-primary/5 px-4 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/10"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            <AlertTriangle className="h-4 w-4" />
-            View {result.matched_risk_count} Matched Risks
+            <Eye className="h-4 w-4" />
+            View {result.matched_risk_ids.length} Related Risk{result.matched_risk_ids.length !== 1 ? "s" : ""}
           </Link>
         </div>
       )}
@@ -436,8 +661,9 @@ function DomainImpactCard({
               <tr className="border-b border-border bg-muted/30">
                 <th className="px-4 py-2 text-left font-medium text-muted-foreground">Variable</th>
                 <th className="px-4 py-2 text-center font-medium text-muted-foreground">Direction</th>
-                <th className="px-4 py-2 text-center font-medium text-muted-foreground">Magnitude</th>
-                <th className="px-4 py-2 text-center font-medium text-muted-foreground">Status Transition</th>
+                <th className="px-4 py-2 text-center font-medium text-muted-foreground">Current → Projected</th>
+                <th className="px-4 py-2 text-center font-medium text-muted-foreground">Status</th>
+                <th className="px-4 py-2 text-right font-medium text-muted-foreground">Threshold</th>
               </tr>
             </thead>
             <tbody>
@@ -452,25 +678,56 @@ function DomainImpactCard({
                         : ""
                     }`}
                   >
-                    <td className="px-4 py-2 font-medium text-foreground">
-                      {v.slug.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())}
-                      {v.signal_count > 0 && (
-                        <span className="ml-1.5 text-[10px] text-muted-foreground">
-                          ({v.signal_count} signals)
-                        </span>
-                      )}
+                    <td className="px-4 py-2.5">
+                      <div className="font-medium text-foreground">
+                        {v.slug.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())}
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-muted-foreground">
+                        {v.signal_count} risk{v.signal_count !== 1 ? "s" : ""} &middot;{" "}
+                        <span className="capitalize">{v.magnitude}</span> magnitude
+                      </div>
                     </td>
-                    <td className="px-4 py-2 text-center">
+                    <td className="px-4 py-2.5 text-center">
                       <span className="inline-flex items-center gap-1">
                         <DirectionArrow direction={v.direction} />
                         <span className="text-muted-foreground capitalize">{v.direction}</span>
                       </span>
                     </td>
-                    <td className="px-4 py-2 text-center">
-                      <span className="font-medium text-foreground capitalize">{v.magnitude}</span>
+                    <td className="px-4 py-2.5 text-center">
+                      <div className="flex items-center justify-center gap-1.5">
+                        <span className="tabular-nums text-foreground">
+                          {v.current_value != null ? v.current_value : "—"}
+                        </span>
+                        <span className="text-muted-foreground">→</span>
+                        <span className={`tabular-nums font-medium ${
+                          highlighted ? "text-red-600 dark:text-red-400" : "text-foreground"
+                        }`}>
+                          {v.projected_value != null ? v.projected_value : "—"}
+                        </span>
+                        {v.unit && (
+                          <span className="text-[10px] text-muted-foreground">{v.unit}</span>
+                        )}
+                      </div>
+                      {/* Mini threshold bar */}
+                      <div className="mx-auto mt-1 max-w-[120px]">
+                        <ThresholdBar
+                          currentValue={v.current_value}
+                          projectedValue={v.projected_value}
+                          greenMax={v.green_max}
+                          amberMax={v.amber_max}
+                        />
+                      </div>
                     </td>
-                    <td className="px-4 py-2 text-center">
+                    <td className="px-4 py-2.5 text-center">
                       <StatusTransition current={v.current_status} projected={v.projected_status} />
+                    </td>
+                    <td className="px-4 py-2.5 text-right text-[10px] text-muted-foreground">
+                      {v.green_max != null && (
+                        <div>G ≤ {v.green_max}</div>
+                      )}
+                      {v.amber_max != null && (
+                        <div>A ≤ {v.amber_max}</div>
+                      )}
                     </td>
                   </tr>
                 );

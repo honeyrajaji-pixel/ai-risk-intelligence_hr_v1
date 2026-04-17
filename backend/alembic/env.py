@@ -10,8 +10,10 @@ from app.models import (  # noqa: F401
     CopilotConversation, CopilotMessage, PipelineJob,
     SystemConfig, Notification, IntelligenceBrief, Watchlist,
     RiskSubcategory, Domain, DomainMicroVariable, KRIThreshold,
-    Regulation, Scenario,
+    Regulation, Scenario, User, AuditLog,
 )
+from app.models.kri_history import KRISnapshot  # noqa: F401
+from app.models.scenario_run import ScenarioRun  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:

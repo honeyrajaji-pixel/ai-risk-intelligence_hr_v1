@@ -54,14 +54,12 @@ async def dashboard_summary(
     )
     critical_risks = (await db.execute(crit_q)).scalar()
 
-    today_date_col = (
-        func.coalesce(RiskItem.published_at, RiskItem.created_at)
-        if date_mode == "published"
-        else RiskItem.created_at
-    )
+    # "Today" count always uses created_at (when risk was processed/ingested),
+    # not published_at (original article date which can be days/weeks old).
+    # The date_mode toggle only affects charts and trend data, not the stat cards.
     today_q = apply_region_filter(
         select(func.count(RiskItem.id)).where(
-            today_date_col >= today_start
+            RiskItem.created_at >= today_start
         ),
         RiskItem, region
     )

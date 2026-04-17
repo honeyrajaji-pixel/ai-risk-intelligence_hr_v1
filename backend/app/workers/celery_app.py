@@ -14,7 +14,10 @@ celery_app = Celery(
         "app.workers.tasks.ingest_newsapi",
         "app.workers.tasks.process_signal",
         "app.workers.tasks.generate_digest",
+        "app.workers.tasks.generate_briefing",
         "app.workers.tasks.pipeline_tasks",
+        "app.workers.tasks.data_retention",
+        "app.workers.tasks.macro_tasks",
     ],
 )
 
@@ -53,5 +56,26 @@ celery_app.conf.beat_schedule = {
     "generate-daily-digest": {
         "task": "app.workers.tasks.generate_digest.generate_daily_digest_task",
         "schedule": crontab(hour=6, minute=0),
+    },
+    # Briefing: generate intelligence briefing at 6:30 AM UTC (after digest)
+    "generate-daily-briefing": {
+        "task": "app.workers.tasks.generate_briefing.generate_daily_briefing_task",
+        "schedule": crontab(hour=6, minute=30),
+    },
+    # Data retention: clean up old data daily at midnight UTC
+    "enforce-data-retention": {
+        "task": "app.workers.tasks.data_retention.enforce_retention_policy",
+        "schedule": crontab(hour=0, minute=0),
+    },
+    # Macro shock simulator: refresh latest market data daily at 06:30 UTC
+    "refresh-macro-series-daily": {
+        "task": "app.workers.tasks.macro_tasks.refresh_macro_series",
+        "schedule": crontab(hour=6, minute=30),
+        "args": [10],  # lookback_days
+    },
+    # Re-fit elasticities weekly (Sundays 02:00 UTC)
+    "fit-macro-links-weekly": {
+        "task": "app.workers.tasks.macro_tasks.fit_macro_links_task",
+        "schedule": crontab(hour=2, minute=0, day_of_week=0),
     },
 }
