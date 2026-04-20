@@ -1,0 +1,50 @@
+# ─────────────────────────────────────────────────────────────────────
+# Line-ending rules.
+#
+# On Windows, git's core.autocrlf=true (default) converts LF → CRLF on
+# checkout. That breaks shell scripts, YAML seeds, and Alembic
+# migrations on non-Windows hosts ("bash: $'\r': command not found").
+#
+# Explicit `eol=lf` overrides autocrlf and guarantees files land with
+# LF line endings regardless of the client's git config.
+# ─────────────────────────────────────────────────────────────────────
+
+# Shell scripts — MUST be LF or bash rejects them.
+*.sh                    text eol=lf
+*.bash                  text eol=lf
+
+# Python — behaves on CRLF but executable scripts (migrations, seeders,
+# celery tasks run in Linux containers) are safer as LF.
+*.py                    text eol=lf
+
+# Data files consumed by code. YAML parsers tolerate CRLF but portable.
+*.yaml                  text eol=lf
+*.yml                   text eol=lf
+*.json                  text eol=lf
+
+# TS/JS — Next.js is happy either way, normalise for clean diffs.
+*.ts                    text eol=lf
+*.tsx                   text eol=lf
+*.js                    text eol=lf
+*.mjs                   text eol=lf
+*.css                   text eol=lf
+
+# Docs
+*.md                    text eol=lf
+
+# Windows-native — keep CRLF
+*.bat                   text eol=crlf
+*.ps1                   text eol=crlf
+*.cmd                   text eol=crlf
+
+# Binary — leave alone
+*.png                   binary
+*.jpg                   binary
+*.jpeg                  binary
+*.pdf                   binary
+*.drawio                binary
+*.pptx                  binary
+*.xlsx                  binary
+*.tar                   binary
+*.tar.gz                binary
+*.gz                    binary
