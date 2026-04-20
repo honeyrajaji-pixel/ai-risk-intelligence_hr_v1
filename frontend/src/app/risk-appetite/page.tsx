@@ -131,6 +131,15 @@ function EditableValue({
 function KRICard({ item }: { item: KRIItem }) {
   const { updateValue, updateThreshold } = useKRIStore();
   const { text, className } = statusLabel(item.status);
+  const higherIsBetter = item.direction === "higher_is_better";
+
+  // Operator that describes each threshold:
+  //   higher_is_worse  → "Green ≤ X" (stay below to be green)
+  //   higher_is_better → "Green ≥ X" (stay above to be green)
+  const operator = higherIsBetter ? "\u2265" : "\u2264";
+
+  // Scale always extends to 1.3x the larger of the two thresholds so the
+  // bar has headroom regardless of which direction the KRI runs.
   const scaleMax = Math.max(item.green_max, item.amber_max) * 1.3;
 
   return (
@@ -165,7 +174,7 @@ function KRICard({ item }: { item: KRIItem }) {
       {/* Threshold bands - editable */}
       <div className="mt-3 flex gap-4">
         <div>
-          <p className="text-[10px] text-muted-foreground">Green &le;</p>
+          <p className="text-[10px] text-muted-foreground">Green {operator}</p>
           <EditableValue
             value={item.green_max}
             unit=""
@@ -174,7 +183,7 @@ function KRICard({ item }: { item: KRIItem }) {
           />
         </div>
         <div>
-          <p className="text-[10px] text-muted-foreground">Amber &le;</p>
+          <p className="text-[10px] text-muted-foreground">Amber {operator}</p>
           <EditableValue
             value={item.amber_max}
             unit=""
@@ -184,24 +193,56 @@ function KRICard({ item }: { item: KRIItem }) {
         </div>
       </div>
 
-      {/* Threshold bar */}
+      {/* Threshold bar.
+          higher_is_worse  (green→amber→red left→right): amber < green_max and amber_max,
+                                                         red above amber_max.
+          higher_is_better (red→amber→green left→right): red below amber_max,
+                                                         amber between amber_max..green_max,
+                                                         green above green_max. */}
       <div className="mt-3">
-        <div className="relative h-3 w-full overflow-hidden rounded-full bg-red-500/20">
-          <div
-            className="absolute h-full bg-amber-500/30"
-            style={{ width: `${(item.amber_max / scaleMax) * 100}%` }}
-          />
-          <div
-            className="absolute h-full bg-green-500/40"
-            style={{ width: `${(item.green_max / scaleMax) * 100}%` }}
-          />
-          {item.current_value != null && (
+        {higherIsBetter ? (
+          <div className="relative h-3 w-full overflow-hidden rounded-full bg-red-500/20">
+            {/* Amber zone: from amber_max to green_max (left-to-right fill, then green layered on top) */}
             <div
-              className="absolute top-0 h-full w-0.5 bg-foreground"
-              style={{ left: `${Math.min((item.current_value / scaleMax) * 100, 100)}%` }}
+              className="absolute h-full bg-amber-500/30"
+              style={{
+                left: `${(item.amber_max / scaleMax) * 100}%`,
+                width: `${((item.green_max - item.amber_max) / scaleMax) * 100}%`,
+              }}
             />
-          )}
-        </div>
+            {/* Green zone: everything at or above green_max */}
+            <div
+              className="absolute h-full bg-green-500/40"
+              style={{
+                left: `${(item.green_max / scaleMax) * 100}%`,
+                right: 0,
+              }}
+            />
+            {item.current_value != null && (
+              <div
+                className="absolute top-0 h-full w-0.5 bg-foreground"
+                style={{ left: `${Math.min((item.current_value / scaleMax) * 100, 100)}%` }}
+              />
+            )}
+          </div>
+        ) : (
+          <div className="relative h-3 w-full overflow-hidden rounded-full bg-red-500/20">
+            <div
+              className="absolute h-full bg-amber-500/30"
+              style={{ width: `${(item.amber_max / scaleMax) * 100}%` }}
+            />
+            <div
+              className="absolute h-full bg-green-500/40"
+              style={{ width: `${(item.green_max / scaleMax) * 100}%` }}
+            />
+            {item.current_value != null && (
+              <div
+                className="absolute top-0 h-full w-0.5 bg-foreground"
+                style={{ left: `${Math.min((item.current_value / scaleMax) * 100, 100)}%` }}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Footer */}

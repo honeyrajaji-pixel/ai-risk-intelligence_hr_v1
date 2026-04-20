@@ -107,6 +107,12 @@ class ShockRunRequest(BaseModel):
     horizon_months: int = Field(12, ge=3, le=36)
     domain_slug: str = "insurance"
     scenario_id: UUID | None = None
+    # Provenance — set by callers like Prism when a run originates from
+    # a threat cluster. source_type in {"threat_cluster","manual"}. The snapshot
+    # is stored verbatim so the UI can render a "Simulated from: …" breadcrumb
+    # on historical runs, even if the source cluster regenerates later.
+    source_type: str | None = None
+    source_snapshot_json: dict | None = None
 
 
 class ShockScenarioOut(BaseModel):
@@ -135,6 +141,8 @@ class ShockRunOut(BaseModel):
     micro_results_json: dict
     summary_json: dict
     narrative: str | None = None
+    source_type: str | None = None
+    source_snapshot_json: dict | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -385,6 +393,8 @@ async def run_shock_endpoint(
         summary_json=result["summary"],
         narrative=json.dumps(narrative_dict) if narrative_dict else None,
         elasticity_snapshot_json=result.get("elasticity_snapshot"),
+        source_type=payload.source_type,
+        source_snapshot_json=payload.source_snapshot_json,
     )
     db.add(run)
     await db.commit()
@@ -400,6 +410,8 @@ async def run_shock_endpoint(
         micro_results_json=run.micro_results_json,
         summary_json=run.summary_json,
         narrative=run.narrative,
+        source_type=run.source_type,
+        source_snapshot_json=run.source_snapshot_json,
     )
 
 
@@ -516,6 +528,7 @@ async def compare_shock_runs(
             macro_results_json=r.macro_results_json,
             micro_results_json=r.micro_results_json,
             summary_json=r.summary_json, narrative=r.narrative,
+            source_type=r.source_type, source_snapshot_json=r.source_snapshot_json,
         )
 
     return ShockCompareOut(
@@ -786,6 +799,7 @@ async def narrate_existing_run(run_id: UUID, db: AsyncSession = Depends(get_db))
         macro_results_json=run.macro_results_json,
         micro_results_json=run.micro_results_json,
         summary_json=run.summary_json, narrative=run.narrative,
+        source_type=run.source_type, source_snapshot_json=run.source_snapshot_json,
     )
 
 
@@ -806,4 +820,6 @@ async def get_shock_run(run_id: UUID, db: AsyncSession = Depends(get_db)):
         micro_results_json=row.micro_results_json,
         summary_json=row.summary_json,
         narrative=row.narrative,
+        source_type=row.source_type,
+        source_snapshot_json=row.source_snapshot_json,
     )

@@ -1,0 +1,75 @@
+# ─────────────────────────────────────────────────────────────────────
+# Prism — cluster → macro driver rule table
+#
+# Hybrid step 1: deterministic rules for threat cluster categories that
+# have unambiguous directional priors on external macro drivers.
+#
+# Categories not listed here (credit, fraud, market, operational, model,
+# regulatory) fall through to the LLM step, which uses the cluster's
+# constituent risk titles + entities to infer directions with full context.
+#
+# Region: south_africa.
+# Drivers:
+#   brent_crude         — Brent crude oil (yahoo:BZ=F)
+#   gpr_index           — Global Geopolitical Risk Index
+#   usd_zar             — USD/ZAR FX rate (up = ZAR weaker)
+#   global_reins_index  — Global reinsurance Rate-on-Line (Guy Carp)
+#
+# Magnitude convention:
+#   strong   — dominant channel, first-order effect
+#   moderate — meaningful second-order effect
+#   weak     — minor / tail-side effect
+#   null     — used when direction is "neutral"
+# ─────────────────────────────────────────────────────────────────────
+
+region: south_africa
+
+rules:
+  climate:
+    brent_crude:
+      direction: up
+      magnitude: weak
+      rationale: "Climate events can disrupt energy logistics and upstream production."
+    gpr_index:
+      direction: neutral
+      magnitude: null
+      rationale: "Not a geopolitical driver."
+    usd_zar:
+      direction: up
+      magnitude: moderate
+      rationale: "SA is climate-exposed (agri, mining, water); stress triggers ZAR weakness via risk-off and current-account channels."
+    global_reins_index:
+      direction: up
+      magnitude: strong
+      rationale: "Physical climate losses directly firm global reinsurance rate-on-line."
+
+  cyber:
+    brent_crude:
+      direction: neutral
+      magnitude: null
+      rationale: "No direct channel unless critical energy infrastructure is hit."
+    gpr_index:
+      direction: up
+      magnitude: weak
+      rationale: "State-sponsored cyber activity lifts the geopolitical tension index modestly."
+    usd_zar:
+      direction: up
+      magnitude: weak
+      rationale: "Confidence shock from systemic cyber events pressures EM currencies including ZAR."
+    global_reins_index:
+      direction: up
+      magnitude: moderate
+      rationale: "Cyber reinsurance pricing is in a structural firming cycle amplified by major loss events."
+
+# ─────────────────────────────────────────────────────────────────────
+# LLM fallback (applied to any cluster whose category is not above).
+#
+# Prompt inputs:  cluster.title, cluster.category, top 8 entities,
+#                 titles of up to 10 constituent risks.
+# Prompt output:  same schema as rules above — {direction, magnitude,
+#                 rationale} for each of the 4 drivers. Strict JSON.
+# Model:          settings.OPENAI_MODEL_COMPLEX (reasoning-grade).
+# Cache:          enriched implications persisted inline in
+#                 IntelligenceBrief.clusters_json; recomputed when the
+#                 brief is regenerated.
+# ─────────────────────────────────────────────────────────────────────

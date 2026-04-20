@@ -1,0 +1,178 @@
+# ─────────────────────────────────────────────────────────────────────
+# Insurance-specific regulatory frames — supplements the existing
+# banking-heavy regulations catalog (Basel, POPIA, FIC, etc.). All
+# entries are real, published regulatory regimes an insurance
+# compliance officer would recognise.
+#
+# Loaded idempotently on startup by the governance seeder; existing
+# regulation rows are updated in-place (authority, version, keyword
+# patterns can be added/refined without losing matcher history).
+# ─────────────────────────────────────────────────────────────────────
+
+regulations:
+  - code: SAM_PILLAR1
+    name: "SAM Pillar 1 — Quantitative Requirements"
+    jurisdiction: south_africa
+    authority: "Prudential Authority (PA)"
+    version: "FSS 2018"
+    description: >-
+      Solvency Assessment and Management (SAM) Pillar 1 defines the Solvency
+      Capital Requirement (SCR) and Minimum Capital Requirement (MCR)
+      calculation for South African insurers. Governs capital adequacy
+      reporting and stress-testing requirements.
+    applicable_categories: [market, credit, operational]
+    key_requirements:
+      - "SCR standard formula or approved internal model"
+      - "Quarterly solvency return to PA"
+      - "Stress & scenario testing at least annually"
+    keyword_patterns:
+      - "SCR"
+      - "solvency capital"
+      - "capital adequacy"
+      - "MCR"
+
+  - code: SAM_PILLAR2_ORSA
+    name: "SAM Pillar 2 — Own Risk & Solvency Assessment (ORSA)"
+    jurisdiction: south_africa
+    authority: "Prudential Authority (PA)"
+    version: "GOI 3 / PF 6"
+    description: >-
+      Forward-looking self-assessment of all material risks the insurer
+      faces, the adequacy of risk management, and solvency needs under
+      normal and stressed conditions. Must cover at least the business
+      planning horizon.
+    applicable_categories: [operational, market, credit, climate, cyber]
+    key_requirements:
+      - "Annual ORSA report to Board and PA"
+      - "Own view of risks and solvency needs"
+      - "Stress scenarios including macro shocks"
+    keyword_patterns:
+      - "ORSA"
+      - "own risk"
+      - "forward-looking"
+      - "business plan"
+
+  - code: SAM_PILLAR3
+    name: "SAM Pillar 3 — Reporting & Disclosure"
+    jurisdiction: south_africa
+    authority: "Prudential Authority (PA)"
+    version: "Insurance Act 18/2017"
+    description: >-
+      Market disclosure and public reporting requirements, including the
+      Solvency and Financial Condition Report (SFCR) and Regular Supervisory
+      Report (RSR).
+    applicable_categories: [regulatory]
+    keyword_patterns:
+      - "SFCR"
+      - "RSR"
+      - "disclosure"
+
+  - code: IFRS17_CSM
+    name: "IFRS 17 — Contractual Service Margin & Measurement"
+    jurisdiction: international
+    authority: "IFRS Foundation"
+    version: "2023-01-01"
+    description: >-
+      Establishes the measurement model for insurance contracts: fulfilment
+      cash flows + risk adjustment + contractual service margin (CSM).
+      Governs how premium and claim experience flow through the income
+      statement.
+    applicable_categories: [operational, regulatory]
+    keyword_patterns:
+      - "IFRS 17"
+      - "CSM"
+      - "contractual service margin"
+      - "risk adjustment"
+
+  - code: IFRS9_ECL
+    name: "IFRS 9 — Expected Credit Loss"
+    jurisdiction: international
+    authority: "IFRS Foundation"
+    version: "2018-01-01"
+    description: >-
+      Expected credit loss model for financial instruments including
+      reinsurance receivables and investment holdings. Requires 12-month
+      or lifetime ECL staging.
+    applicable_categories: [credit]
+    keyword_patterns:
+      - "IFRS 9"
+      - "expected credit loss"
+      - "ECL"
+      - "stage 2"
+      - "stage 3"
+
+  - code: FSCA_CS_2_2020
+    name: "FSCA Conduct Standard 2 of 2020 — Policyholder Protection"
+    jurisdiction: south_africa
+    authority: "FSCA"
+    version: "2020"
+    description: >-
+      Sets standards for fair treatment of policyholders across the product
+      lifecycle — product design, disclosure, claims handling, complaints.
+    applicable_categories: [regulatory, operational]
+    keyword_patterns:
+      - "policyholder protection"
+      - "fair treatment"
+      - "TCF"
+      - "claims handling"
+
+  - code: FSCA_CS_1_2020
+    name: "FSCA Conduct Standard 1 of 2020 — Requirements for Financial Institutions"
+    jurisdiction: south_africa
+    authority: "FSCA"
+    version: "2020"
+    description: >-
+      Market conduct requirements covering advertising, remuneration,
+      complaints resolution, and operational arrangements for financial
+      institutions including insurers.
+    applicable_categories: [regulatory, operational]
+    keyword_patterns:
+      - "conduct"
+      - "market conduct"
+      - "FSCA"
+      - "complaints"
+
+  - code: INSURANCE_ACT_18_2017
+    name: "Insurance Act 18 of 2017"
+    jurisdiction: south_africa
+    authority: "Parliament of RSA"
+    version: "2018-07-01 amd."
+    description: >-
+      Primary legislation for the licensing, supervision, and resolution
+      of insurers in South Africa. Provides the legal backbone for PA
+      prudential standards.
+    applicable_categories: [regulatory]
+    keyword_patterns:
+      - "Insurance Act"
+      - "licensing"
+      - "supervision"
+
+  - code: PA_GOI3
+    name: "PA Governance and Operational Standard 3 (GOI 3) — Risk Management"
+    jurisdiction: south_africa
+    authority: "Prudential Authority (PA)"
+    version: "GOI 3"
+    description: >-
+      Governance standards for the risk management function of insurers,
+      including independence, reporting lines, and Board oversight.
+    applicable_categories: [operational, regulatory]
+    keyword_patterns:
+      - "risk management function"
+      - "three lines of defence"
+      - "governance"
+
+  - code: PA_JOINT_STD_1_2020
+    name: "Joint Standard 1 of 2020 — IT Governance & Risk"
+    jurisdiction: south_africa
+    authority: "PA / FSCA (joint)"
+    version: "2020"
+    description: >-
+      Establishes IT governance and risk management requirements, covering
+      cyber resilience, third-party risk, and cloud adoption for insurers
+      and banks.
+    applicable_categories: [cyber, operational]
+    keyword_patterns:
+      - "IT governance"
+      - "cyber resilience"
+      - "third-party risk"
+      - "cloud"

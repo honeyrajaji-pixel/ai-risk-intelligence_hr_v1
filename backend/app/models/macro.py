@@ -250,3 +250,12 @@ class ShockRun(Base):
     #   "damping_per_period": float,
     # }
     elasticity_snapshot_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+    # Provenance — where did this run come from?
+    #   source_type: "threat_cluster" | "manual" | None
+    #   source_snapshot_json: full snapshot of the source entity at click time.
+    # Denormalised on purpose — the source (e.g. a threat cluster in a daily
+    # intelligence brief) can re-cluster/regenerate later without breaking the
+    # run's provenance.
+    source_type: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    source_snapshot_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)

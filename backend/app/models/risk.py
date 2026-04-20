@@ -41,7 +41,13 @@ class RiskItem(Base, TimestampMixin):
     __tablename__ = "risk_items"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    raw_signal_id: Mapped[UUID] = mapped_column(ForeignKey("raw_signals.id"), index=True)
+    # unique=True: at most one risk_item per raw_signal. Enforced at the DB
+    # layer by migration e44a1b2c7d91; the pre-insert guard in
+    # signal_service.persist_orchestrator_result handles the expected
+    # retry path gracefully so callers don't hit IntegrityError in practice.
+    raw_signal_id: Mapped[UUID] = mapped_column(
+        ForeignKey("raw_signals.id"), unique=True
+    )
     category: Mapped[RiskCategory] = mapped_column(Enum(RiskCategory), index=True)
     subcategory: Mapped[str | None] = mapped_column(String(128), index=True, nullable=True)
     tags_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
@@ -61,5 +67,12 @@ class RiskItem(Base, TimestampMixin):
     domain_scores_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     domain_impacts_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     regulations_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Governance — dual-framework classifications produced by the post-hoc
+    # framework matcher. `internal_refs_json` = Absa policies triggered;
+    # `regulatory_refs_json` = external regulations triggered. Lists of
+    # slugs/codes; empty list means matcher ran and found nothing; null
+    # means matcher hasn't run for this row (legacy data).
+    internal_refs_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    regulatory_refs_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     raw_signal = relationship("RawSignal", lazy="selectin")

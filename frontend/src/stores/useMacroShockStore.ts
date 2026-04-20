@@ -148,6 +148,15 @@ export interface ShockRunResult {
     by_category: Record<string, { green: number; amber: number; red: number }>;
   };
   narrative: string | null;
+  source_type?: string | null;
+  source_snapshot_json?: Record<string, unknown> | null;
+}
+
+/** Provenance marker surfaced via the Prism → Macro Shock bridge. */
+export interface PendingShockSource {
+  type: "threat_cluster" | "manual";
+  title: string;                    // for the breadcrumb
+  snapshot: Record<string, unknown>; // stored verbatim on the ShockRun
 }
 
 interface MacroShockState {
@@ -160,6 +169,7 @@ interface MacroShockState {
   shocks: Record<string, number>;
   horizonMonths: number;
   selectedSeriesCode: string | null;
+  pendingSource: PendingShockSource | null;
   // Results
   result: ShockRunResult | null;
   series: MacroSeriesPoint[];
@@ -185,6 +195,12 @@ interface MacroShockState {
   fetchCompare: () => Promise<void>;
   clearCompare: () => void;
   fetchTrace: (target: string) => Promise<SankeyData | null>;
+  applyPrefill: (payload: {
+    shocks: Record<string, number>;
+    horizon_months?: number;
+    source: PendingShockSource;
+  }) => void;
+  clearPendingSource: () => void;
 }
 
 export const useMacroShockStore = create<MacroShockState>((set, get) => ({
@@ -195,6 +211,7 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
   shocks: {},
   horizonMonths: 12,
   selectedSeriesCode: null,
+  pendingSource: null,
   result: null,
   series: [],
   sankey: null,
@@ -260,14 +277,14 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
   },
 
   runShock: async () => {
-    const { shocks, horizonMonths, fetchRuns } = get();
+    const { shocks, horizonMonths, pendingSource, fetchRuns } = get();
     if (Object.keys(shocks).length === 0) {
       set({ error: "Apply at least one shock before running" });
       return;
     }
     set({ running: true, error: null, sankey: null });
     try {
-      const body = {
+      const body: Record<string, unknown> = {
         horizon_months: horizonMonths,
         domain_slug: "insurance",
         generate_narrative: true,
@@ -275,8 +292,14 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
           Object.entries(shocks).map(([code, dp]) => [code, { delta_pct: dp }])
         ),
       };
+      if (pendingSource) {
+        body.source_type = pendingSource.type;
+        body.source_snapshot_json = pendingSource.snapshot;
+      }
       const { data } = await api.post<ShockRunResult>("/shock/run", body);
-      set({ result: data, running: false });
+      // Keep the pending source pinned on the result so the breadcrumb stays
+      // visible; clear it after a run so the next fresh shock isn't tagged.
+      set({ result: data, running: false, pendingSource: null });
       // Fetch sankey + refresh history in parallel
       try {
         const sk = await api.get<SankeyData>(`/shock/runs/${data.id}/sankey`);
@@ -357,4 +380,17 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
       return null;
     }
   },
+
+  applyPrefill: ({ shocks, horizon_months, source }) => {
+    set({
+      shocks,
+      horizonMonths: horizon_months ?? get().horizonMonths,
+      pendingSource: source,
+      result: null,
+      sankey: null,
+      error: null,
+    });
+  },
+
+  clearPendingSource: () => set({ pendingSource: null }),
 }));

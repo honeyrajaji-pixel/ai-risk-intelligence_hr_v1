@@ -1,0 +1,155 @@
+# ─────────────────────────────────────────────────────────────────────
+# Internal policy catalog — Absa-side (placeholder names, realistic
+# structure). Treat these as demonstrative; the real document refs,
+# owners, and effective dates should be supplied by the Risk team and
+# configured via the governance admin UI.
+#
+# Mirrored shape to regulations.yaml — the framework matcher treats
+# both catalogs symmetrically and tags risks with `internal_refs_json`
+# (slugs from here) + `regulatory_refs_json` (codes from regulations).
+# ─────────────────────────────────────────────────────────────────────
+
+policies:
+  - slug: group_risk_appetite
+    name: "Absa Group Risk Appetite Statement"
+    owner: "Group Risk Committee"
+    document_ref: "ERM-RAS-v4.2"
+    effective_date: 2025-07-01
+    category: enterprise
+    description: >-
+      Board-approved statement of the types and amount of risk the Group is
+      willing to take to achieve strategic objectives. Governs all downstream
+      business-unit policies.
+    applicable_categories: [credit, market, operational, regulatory]
+    keyword_patterns:
+      - "risk appetite"
+      - "strategic risk"
+      - "enterprise risk"
+
+  - slug: motor_underwriting_policy
+    name: "Motor Underwriting Policy"
+    owner: "Short-term Insurance Underwriting Committee"
+    document_ref: "UW-MOTOR-v2.1"
+    effective_date: 2026-01-15
+    category: underwriting
+    description: >-
+      Defines acceptable risk bands, pricing guardrails, and reinsurance
+      retention limits for motor insurance business. Referenced whenever a
+      signal materially affects motor claims frequency, severity, or theft.
+    applicable_categories: [operational, credit]
+    applicable_subcategories: [motor_claims, vehicle_theft, auto_insurance]
+    keyword_patterns:
+      - "motor"
+      - "vehicle"
+      - "auto insurance"
+      - "vehicle theft"
+      - "motor claims"
+
+  - slug: life_product_policy
+    name: "Life Insurance Product Policy"
+    owner: "Life Insurance Committee"
+    document_ref: "UW-LIFE-v3.0"
+    effective_date: 2025-10-01
+    category: underwriting
+    description: >-
+      Governs product design, pricing assumptions, and reserving standards
+      for life insurance business. Invoked by signals affecting mortality,
+      lapse, longevity, or life solvency.
+    applicable_categories: [operational]
+    applicable_subcategories: [life_insurance, mortality, lapse_rate]
+    keyword_patterns:
+      - "life insurance"
+      - "lapse"
+      - "mortality"
+      - "longevity"
+      - "policyholder"
+
+  - slug: investment_risk_policy
+    name: "Investment Risk Management Policy"
+    owner: "ALCO (Asset-Liability Committee)"
+    document_ref: "INV-RMP-v2.3"
+    effective_date: 2025-04-01
+    category: investment
+    description: >-
+      Sets limits and stress-test requirements for the investment portfolio
+      backing insurance liabilities. Triggered by market, credit, and FX
+      signals that affect yield or asset values.
+    applicable_categories: [market, credit]
+    keyword_patterns:
+      - "portfolio"
+      - "investment yield"
+      - "fixed income"
+      - "equity exposure"
+      - "duration risk"
+
+  - slug: operational_risk_framework
+    name: "Operational Risk Framework"
+    owner: "Operational Risk Committee"
+    document_ref: "OPS-ORF-v1.8"
+    effective_date: 2024-09-01
+    category: operational
+    description: >-
+      Defines the Group's taxonomy for operational risk events, loss data
+      thresholds, and escalation paths. Covers cyber incidents, fraud,
+      process failures, and third-party risk.
+    applicable_categories: [operational, cyber, fraud]
+    keyword_patterns:
+      - "operational"
+      - "process failure"
+      - "business continuity"
+      - "third party"
+      - "outsourc"
+
+  - slug: cyber_resilience_standard
+    name: "Cyber Resilience Standard"
+    owner: "Group CISO"
+    document_ref: "CYB-RES-v2.0"
+    effective_date: 2026-02-01
+    category: operational
+    description: >-
+      Establishes minimum cyber-hygiene, incident-response, and recovery
+      time objectives for all business units. Invoked on any signal with
+      cyber-attack, data-breach, or ransomware characteristics.
+    applicable_categories: [cyber, operational]
+    keyword_patterns:
+      - "cyber"
+      - "ransomware"
+      - "breach"
+      - "data leak"
+      - "phishing"
+
+  - slug: climate_risk_policy
+    name: "Climate Risk Management Policy"
+    owner: "Sustainability & Climate Risk Committee"
+    document_ref: "CLIM-RMP-v1.3"
+    effective_date: 2025-11-15
+    category: climate
+    description: >-
+      Aligns physical and transition climate risk management with TCFD
+      disclosure expectations and Absa's net-zero commitments. Applies to
+      both underwriting (physical risk) and investments (transition risk).
+    applicable_categories: [climate, market]
+    keyword_patterns:
+      - "climate"
+      - "flood"
+      - "drought"
+      - "carbon"
+      - "transition risk"
+      - "physical risk"
+
+  - slug: data_governance_standard
+    name: "Data Governance Standard"
+    owner: "Chief Data Officer"
+    document_ref: "DATA-GOV-v3.1"
+    effective_date: 2024-06-01
+    category: operational
+    description: >-
+      Defines data ownership, quality, lineage, and privacy standards for
+      all data used in risk decisions. Invoked by signals touching data
+      privacy, POPIA compliance, or model inputs.
+    applicable_categories: [regulatory, operational]
+    keyword_patterns:
+      - "data privacy"
+      - "POPIA"
+      - "data quality"
+      - "data lineage"

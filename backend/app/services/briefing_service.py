@@ -9,11 +9,52 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, func, desc, cast, String
 
 from app.models.risk import RiskItem
-from app.models.alert import Alert
+from app.models.alert import Alert, AlertStatus
 from app.models.intelligence_brief import IntelligenceBrief
 from app.services.region_filter import apply_region_filter
+from app.services.macro.implications import (
+    cluster_is_sa_relevant,
+    generate_implications,
+)
 
 logger = structlog.get_logger()
+
+
+def _enrich_clusters_with_implications(
+    clusters: list[dict],
+    risks: list[RiskItem],
+) -> None:
+    """Attach Prism macro implications to SA-relevant clusters (in-place).
+
+    Non-SA clusters are skipped; the field is simply absent. Enrichment runs
+    synchronously — cheap for rule hits, a few LLM calls for fallbacks. The
+    whole brief generation is already an offline job, so the extra latency is
+    acceptable and the result is cached inside clusters_json.
+    """
+    if not clusters:
+        return
+    risk_by_id = {str(r.id): r for r in risks}
+    for cluster in clusters:
+        if not cluster_is_sa_relevant(cluster):
+            continue
+        constituent = [
+            risk_by_id[rid] for rid in cluster.get("risk_ids", []) if rid in risk_by_id
+        ]
+        try:
+            implications = generate_implications(cluster, constituent_risks=constituent)
+        except Exception as exc:
+            # Never let implications failures break brief generation.
+            logger.error(
+                "cluster_implications_enrichment_failed",
+                cluster_title=cluster.get("title"),
+                error=str(exc),
+            )
+            continue
+        if implications:
+            cluster["macro_implications"] = {
+                "region": "south_africa",
+                "drivers": implications,
+            }
 
 
 def generate_intelligence_brief(db: Session, region: str | None = None, domain: str | None = None, days: int = 7) -> dict:
@@ -31,15 +72,29 @@ def generate_intelligence_brief(db: Session, region: str | None = None, domain: 
         query = apply_region_filter(query, RiskItem, region)
     risks = db.execute(query).scalars().all()
 
-    # 2. Get alert counts for urgency context
-    alert_count = db.execute(
+    # 2. Unacknowledged critical alerts in the window — scoped to region.
+    #    We join to risk_items so the region filter on regions_json applies;
+    #    status = NEW ensures we only surface alerts that genuinely need
+    #    attention (acknowledged/resolved/escalated ones have already been
+    #    handled by the risk team and shouldn't inflate the narrative).
+    alert_query = (
         select(func.count(Alert.id))
+        .join(RiskItem, Alert.risk_item_id == RiskItem.id)
         .where(Alert.created_at >= week_ago)
         .where(Alert.level == "critical")
-    ).scalar() or 0
+        .where(Alert.status == AlertStatus.NEW)
+    )
+    if region:
+        alert_query = apply_region_filter(alert_query, RiskItem, region)
+    alert_count = db.execute(alert_query).scalar() or 0
 
     # 3. Cluster risks (tighter algorithm)
     clusters = _cluster_risks(risks)
+
+    # 3b. Prism — attach macro driver implications to SA-relevant clusters.
+    #     Re-computed on every brief regeneration so implications stay fresh
+    #     with the cluster content.
+    _enrich_clusters_with_implications(clusters, risks)
 
     # 4. Compute trends
     trends = _compute_trends(db, region=region, days=days)
@@ -257,7 +312,15 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
 
         # Build a short impact summary
         top_entities = sorted(all_entities, key=lambda e: e.lower())[:5]
-        top_regions = sorted(all_regions)[:3]
+        # Display list: top-3 regions, but bias toward regions that matter most
+        # to matchers/governance (e.g. "South Africa" on a SA brief). Without
+        # this, alphabetical top-3 can drop SA if the cluster also spans
+        # "Africa"/"EU"/"Emerging Markets"/"Global"/"India" — causing the
+        # Prism framework matcher to silently skip the cluster.
+        PRIORITY_REGIONS = {"South Africa"}
+        prioritised = [r for r in sorted(all_regions) if r in PRIORITY_REGIONS]
+        remaining = [r for r in sorted(all_regions) if r not in PRIORITY_REGIONS]
+        top_regions = (prioritised + remaining)[:3]
         impact = f"Affects {', '.join(top_entities[:3])}"
         if top_regions and top_regions != ["Global"]:
             impact += f" in {', '.join(top_regions[:2])}"
@@ -272,6 +335,10 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
             "risk_ids": [str(r.id) for r in cluster_risks],
             "entities": list(top_entities),
             "regions": list(top_regions),
+            # Full region set — used by the Prism framework matcher and any
+            # governance drilldown that needs to know every jurisdiction
+            # represented, not just the first three alphabetically.
+            "all_regions": sorted(all_regions),
             "impact": impact,
             "first_seen": str(earliest) if earliest else None,
             "latest": str(latest) if latest else None,
@@ -371,7 +438,7 @@ def _generate_narrative(
         f"Over the {period}, the platform identified **{total} risks** across "
         f"**{len(clusters)} threat clusters**. Average severity stands at **{avg_sev}/10** "
         f"with **{critical_count} critical-severity items** requiring immediate attention"
-        f"{f' and **{alert_count} critical alerts** generated' if alert_count > 0 else ''}."
+        f"{f', and **{alert_count} unacknowledged critical alerts** open in the queue' if alert_count > 0 else ''}."
     )
 
     # Key concern: top cluster

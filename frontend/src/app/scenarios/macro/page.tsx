@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   LineChart,
   Line,
@@ -36,6 +37,9 @@ import toast from "react-hot-toast";
 import api from "@/lib/api";
 import Card, { CardHeader } from "@/components/shared/Card";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
+import PageHeader from "@/components/shared/PageHeader";
+import Badge from "@/components/shared/Badge";
+import { GovernanceDrawerTrigger } from "@/components/governance/GovernanceDrawer";
 import { cn } from "@/lib/utils";
 import {
   useMacroShockStore,
@@ -107,8 +111,8 @@ function ActiveShocksChip() {
   variables.forEach((v) => (byCode[v.code] = v));
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-primary/30 bg-primary/5 px-3 py-2">
-      <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/20 bg-primary/[0.04] px-3 py-2 ring-1 ring-inset ring-primary/10">
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
         Active shocks · {horizonMonths}M horizon
       </span>
       {codes.map((c) => {
@@ -116,15 +120,17 @@ function ActiveShocksChip() {
         return (
           <span
             key={c}
-            className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-xs"
+            className="group inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2 py-0.5 text-xs shadow-[0_1px_2px_0_rgb(0_0_0/0.03)]"
           >
-            <span className="font-medium">{shortLabel(byCode[c]?.name ?? c)}</span>
+            <span className="font-medium text-foreground/80">
+              {shortLabel(byCode[c]?.name ?? c)}
+            </span>
             <span className={cn("font-semibold tabular-nums", deltaTone(dp))}>
               {fmtDelta(dp)}
             </span>
             <button
               onClick={() => clearShock(c)}
-              className="text-muted-foreground hover:text-foreground"
+              className="rounded-full p-0.5 text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground"
               aria-label={`remove ${c}`}
             >
               <X className="h-3 w-3" />
@@ -162,21 +168,25 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
   };
 
   return (
-    <Card className="space-y-5 sticky top-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold flex items-center gap-2">
-          <Sliders className="h-4 w-4" /> Shock control
-        </h2>
-        <div className="flex items-center gap-1">
+    <Card className="space-y-5 sticky top-4" padding="md">
+      {/* Header: title + horizon selector */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 ring-1 ring-primary/15">
+            <Sliders className="h-3.5 w-3.5 text-primary" />
+          </div>
+          <h2 className="text-sm font-semibold text-foreground">Shock control</h2>
+        </div>
+        <div className="inline-flex rounded-md border border-border bg-background p-0.5">
           {HORIZONS.map((h) => (
             <button
               key={h}
               onClick={() => setHorizon(h)}
               className={cn(
-                "rounded-md px-2 py-0.5 text-xs font-medium transition-colors",
+                "rounded px-2 py-0.5 text-[11px] font-semibold tabular-nums transition-colors",
                 horizonMonths === h
-                  ? "bg-primary text-primary-foreground"
-                  : "border border-border text-muted-foreground hover:text-foreground"
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
               )}
             >
               {h === 3 ? "3M" : h === 6 ? "6M" : h === 12 ? "1Y" : "2Y"}
@@ -185,12 +195,13 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
         </div>
       </div>
 
+      {/* Curated template selector */}
       <div>
-        <label className="mb-1 block text-xs text-muted-foreground">
-          Apply a curated template
+        <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Curated scenario
         </label>
         <select
-          className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+          className="w-full cursor-pointer rounded-md border border-border bg-background px-2.5 py-2 text-sm text-foreground transition-colors hover:border-border focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/15"
           defaultValue=""
           onChange={(e) => {
             if (e.target.value) {
@@ -208,15 +219,19 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
         </select>
       </div>
 
-      <div className="space-y-3">
+      {/* Driver sliders */}
+      <div className="space-y-3.5">
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Drivers
+        </p>
         {shockable.map((v) => {
           const value = shocks[v.code] ?? 0;
           const isShocked = v.code in shocks;
           return (
             <div key={v.code}>
-              <div className="mb-0.5 flex items-baseline justify-between gap-2">
+              <div className="mb-1 flex items-baseline justify-between gap-2">
                 <span
-                  className="text-xs font-medium truncate"
+                  className="truncate text-xs font-medium text-foreground"
                   title={v.name}
                 >
                   {shortLabel(v.name)}
@@ -237,8 +252,8 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
                 />
                 <span
                   className={cn(
-                    "min-w-[60px] text-right text-xs font-semibold tabular-nums",
-                    isShocked ? deltaTone(value) : "text-muted-foreground"
+                    "min-w-[58px] text-right text-xs font-semibold tabular-nums transition-colors",
+                    isShocked ? deltaTone(value) : "text-muted-foreground/50"
                   )}
                 >
                   {isShocked ? fmtDelta(value) : "—"}
@@ -249,38 +264,39 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
         })}
       </div>
 
-      <p className="text-[10px] text-muted-foreground italic">
-        Shocks decay 5% per quarter to model mean-reversion of geopolitical premia.
+      <p className="rounded-md bg-muted/50 px-2.5 py-2 text-[10px] leading-relaxed text-muted-foreground">
+        Shocks decay <span className="font-semibold text-foreground/70">5%</span> per quarter to model mean-reversion of geopolitical premia.
       </p>
 
+      {/* Actions */}
       <div className="space-y-2">
         <button
           onClick={runShock}
           disabled={running || !hasShocks}
           className={cn(
-            "flex w-full items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+            "flex w-full items-center justify-center gap-2 rounded-md px-3 py-2.5 text-sm font-semibold transition-all duration-150",
             running || !hasShocks
               ? "cursor-not-allowed bg-muted text-muted-foreground"
-              : "bg-primary text-primary-foreground hover:bg-primary/90"
+              : "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 hover:shadow-md active:translate-y-px"
           )}
         >
           <Play className="h-4 w-4" />
-          {running ? "Running…" : hasShocks ? "Run shock" : "Pick a template or move a slider →"}
+          {running ? "Running…" : hasShocks ? "Run shock" : "Set a shock to run →"}
         </button>
         <div className="grid grid-cols-2 gap-2">
           <button
             onClick={resetAll}
             disabled={!hasShocks}
-            className="flex items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex items-center justify-center gap-1.5 rounded-md border border-border bg-card px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
           >
             <RotateCcw className="h-3 w-3" /> Reset
           </button>
           <button
             onClick={onSave}
             disabled={!hasShocks}
-            className="flex items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex items-center justify-center gap-1.5 rounded-md border border-border bg-card px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <Save className="h-3 w-3" /> Save as scenario
+            <Save className="h-3 w-3" /> Save
           </button>
         </div>
       </div>
@@ -309,49 +325,42 @@ function BaselineKRIPanel() {
 
   return (
     <Card padding="md">
-      <div className="mb-3 flex items-center justify-between">
-        <CardHeader className="mb-0 flex items-center gap-2">
-          <Eye className="h-4 w-4" /> Current KRI baseline (no shock)
-        </CardHeader>
-        <div className="flex items-center gap-2 text-xs">
-          <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-emerald-600">
-            {tally.green ?? 0} green
+      <CardHeader
+        title={
+          <span className="flex items-center gap-2">
+            <Eye className="h-4 w-4 text-muted-foreground" />
+            Current KRI baseline
           </span>
-          <span className="rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-amber-600">
-            {tally.amber ?? 0} amber
-          </span>
-          <span className="rounded border border-red-500/30 bg-red-500/15 px-1.5 py-0.5 text-red-600">
-            {tally.red ?? 0} red
-          </span>
-        </div>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        }
+        subtitle="Pre-shock. Reflects latest observed values from seeded baselines."
+        action={
+          <div className="flex items-center gap-1.5 text-[11px]">
+            <KRITallyPill tone="emerald" count={tally.green ?? 0} label="green" />
+            <KRITallyPill tone="amber" count={tally.amber ?? 0} label="amber" />
+            <KRITallyPill tone="red" count={tally.red ?? 0} label="red" />
+          </div>
+        }
+      />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {Object.entries(grouped).map(([category, rows]) => (
           <div key={category}>
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
               {CATEGORY_LABELS[category] ?? category}
             </div>
             <ul className="space-y-1">
               {rows.map((m) => (
                 <li
                   key={m.slug}
-                  className="flex items-center justify-between rounded border border-border bg-background/50 px-2 py-1.5"
+                  className="group flex items-center justify-between gap-2 rounded-lg border border-border bg-background/60 px-2.5 py-1.5 transition-colors hover:bg-accent/40"
                 >
-                  <span className="truncate text-xs" title={m.name}>
+                  <span className="min-w-0 truncate text-xs text-foreground/80" title={m.name}>
                     {m.name}
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="tabular-nums text-xs font-semibold">
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="tabular-nums text-xs font-semibold text-foreground">
                       {m.baseline_value != null ? fmtNumber(m.baseline_value) : "—"}
                     </span>
-                    <span
-                      className={cn(
-                        "rounded border px-1 py-0.5 text-[9px] font-semibold uppercase",
-                        KRI_COLOURS[m.kri_status_now ?? "unknown"]
-                      )}
-                    >
-                      {m.kri_status_now ?? "?"}
-                    </span>
+                    <KRIDot status={m.kri_status_now ?? "unknown"} />
                   </div>
                 </li>
               ))}
@@ -363,35 +372,96 @@ function BaselineKRIPanel() {
   );
 }
 
+function KRITallyPill({
+  tone,
+  count,
+  label,
+}: {
+  tone: "emerald" | "amber" | "red";
+  count: number;
+  label: string;
+}) {
+  const styles = {
+    emerald: "bg-emerald-500/10 text-emerald-600 ring-emerald-500/20 dark:text-emerald-400",
+    amber: "bg-amber-500/10 text-amber-700 ring-amber-500/20 dark:text-amber-400",
+    red: "bg-red-500/10 text-red-600 ring-red-500/20 dark:text-red-400",
+  }[tone];
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ring-1 ring-inset tabular-nums", styles)}>
+      <span className="font-semibold">{count}</span>
+      <span className="opacity-80">{label}</span>
+    </span>
+  );
+}
+
+const KRI_DOT_STYLES: Record<string, string> = {
+  green:   "bg-emerald-500 ring-emerald-500/30",
+  amber:   "bg-amber-500 ring-amber-500/30",
+  red:     "bg-red-500 ring-red-500/30",
+  unknown: "bg-muted-foreground/40 ring-border",
+};
+
+function KRIDot({ status }: { status: string }) {
+  return (
+    <span
+      title={status}
+      aria-label={`KRI status: ${status}`}
+      className={cn("inline-block h-2 w-2 rounded-full ring-2 ring-offset-0", KRI_DOT_STYLES[status] ?? KRI_DOT_STYLES.unknown)}
+    />
+  );
+}
+
 function TemplateQuickPick() {
   const { scenarios, applyTemplate } = useMacroShockStore();
   return (
     <Card padding="md">
-      <CardHeader className="flex items-center gap-2">
-        <Zap className="h-4 w-4" /> Curated scenario templates
-      </CardHeader>
+      <CardHeader
+        title={
+          <span className="flex items-center gap-2">
+            <Zap className="h-4 w-4 text-muted-foreground" />
+            Curated scenario templates
+          </span>
+        }
+        subtitle="Pre-built stress tests sourced from internal risk research."
+      />
       <div className="grid gap-3 sm:grid-cols-2">
         {scenarios.map((s) => (
           <button
             key={s.id}
             onClick={() => applyTemplate(s.id)}
-            className="text-left rounded-md border border-border bg-background p-3 transition-colors hover:border-primary/40 hover:bg-primary/5"
+            className="group relative overflow-hidden rounded-xl border border-border bg-card p-3.5 text-left transition-all duration-150 hover:-translate-y-[1px] hover:border-primary/30 hover:shadow-[0_4px_14px_-6px_rgb(0_0_0/0.08)]"
           >
-            <div className="font-medium text-sm">{s.name}</div>
+            {/* Subtle left accent on hover */}
+            <span
+              aria-hidden
+              className="absolute inset-y-0 left-0 w-[2px] bg-primary/0 transition-colors duration-200 group-hover:bg-primary/50"
+            />
+            <div className="text-sm font-semibold text-foreground">{s.name}</div>
             {s.description && (
-              <div className="mt-1 text-xs text-muted-foreground line-clamp-2">
+              <div className="mt-1 text-xs leading-relaxed text-muted-foreground line-clamp-2">
                 {s.description}
               </div>
             )}
-            <div className="mt-2 flex flex-wrap gap-1">
-              {Object.entries(s.shocks_json).map(([code, spec]) => (
-                <span
-                  key={code}
-                  className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums"
-                >
-                  {code} {spec.delta_pct != null ? fmtDelta(spec.delta_pct) : "abs"}
-                </span>
-              ))}
+            <div className="mt-2.5 flex flex-wrap gap-1">
+              {Object.entries(s.shocks_json).map(([code, spec]) => {
+                const dp = spec.delta_pct;
+                return (
+                  <span
+                    key={code}
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-1.5 py-0.5 text-[10px] tabular-nums"
+                  >
+                    <span className="text-foreground/70">{code}</span>
+                    <span
+                      className={cn(
+                        "font-semibold",
+                        dp != null ? deltaTone(dp) : "text-muted-foreground"
+                      )}
+                    >
+                      {dp != null ? fmtDelta(dp) : "abs"}
+                    </span>
+                  </span>
+                );
+              })}
             </div>
           </button>
         ))}
@@ -413,35 +483,40 @@ function HeadlineCards() {
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <Card padding="sm">
-        <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
-          KRI breaches @ T+{result.horizon_months}M
+      <Card padding="md">
+        <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          KRI breaches · T+{result.horizon_months}M
         </div>
-        <div className="mt-1 flex items-baseline gap-3">
-          <span className="text-2xl font-bold text-red-500">{breachCount.red ?? 0}</span>
-          <span className="text-sm font-medium text-amber-500">{breachCount.amber ?? 0} amber</span>
-          <span className="text-sm text-emerald-500">{breachCount.green ?? 0} green</span>
+        <div className="mt-2 flex items-baseline gap-3">
+          <span className="text-3xl font-semibold tabular-nums tracking-tight text-red-500">
+            {breachCount.red ?? 0}
+          </span>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[11px] font-medium tabular-nums text-amber-600 dark:text-amber-400">
+              {breachCount.amber ?? 0} amber
+            </span>
+            <span className="text-[11px] font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
+              {breachCount.green ?? 0} green
+            </span>
+          </div>
         </div>
       </Card>
       {headlineKeys.slice(0, 3).map((slug) => {
         const row = headlines[slug];
         return (
-          <Card key={slug} padding="sm">
-            <div className="text-[10px] uppercase tracking-wide text-muted-foreground truncate">
+          <Card key={slug} padding="md">
+            <div className="truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
               {slug.replace(/_/g, " ")}
             </div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-bold tabular-nums">{fmtNumber(row.v)}</span>
-              <span className={cn("text-xs font-semibold", deltaTone(row.delta_pct))}>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-3xl font-semibold tabular-nums tracking-tight text-foreground">
+                {fmtNumber(row.v)}
+              </span>
+              <span className={cn("text-xs font-semibold tabular-nums", deltaTone(row.delta_pct))}>
                 {fmtDelta(row.delta_pct)}
               </span>
-              <span
-                className={cn(
-                  "ml-auto rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase",
-                  KRI_COLOURS[row.kri_status ?? "unknown"]
-                )}
-              >
-                {row.kri_status ?? "—"}
+              <span className="ml-auto">
+                <KRIDot status={row.kri_status ?? "unknown"} />
               </span>
             </div>
           </Card>
@@ -1828,88 +1903,102 @@ function RunHistoryPanel() {
     <Card padding="md">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between"
+        aria-expanded={open}
+        className="flex w-full items-center justify-between group"
       >
-        <CardHeader className="mb-0 flex items-center gap-2">
-          <History className="h-4 w-4" /> Run history ({runs.length})
-        </CardHeader>
-        {open ? (
-          <ChevronUp className="h-4 w-4 text-muted-foreground" />
-        ) : (
-          <ChevronDown className="h-4 w-4 text-muted-foreground" />
-        )}
+        <div className="flex items-center gap-2">
+          <History className="h-4 w-4 text-muted-foreground" />
+          <span className="text-sm font-semibold text-foreground">Run history</span>
+          <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+            {runs.length}
+          </span>
+        </div>
+        <ChevronDown
+          className={cn(
+            "h-4 w-4 text-muted-foreground transition-transform duration-200",
+            open && "rotate-180"
+          )}
+        />
       </button>
       {open && (
-        <div className="mt-3 space-y-2">
+        <div className="mt-4 space-y-3">
           {compareSelection.length === 2 && (
-            <div className="flex items-center justify-between rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-xs">
-              <span>2 runs selected for comparison</span>
+            <div className="flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
+              <span className="text-foreground">
+                <span className="font-medium">2 runs selected</span> · ready to compare
+              </span>
               <button
                 onClick={fetchCompare}
-                className="rounded bg-primary px-2 py-1 text-primary-foreground hover:bg-primary/90"
+                className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
               >
                 Compare →
               </button>
             </div>
           )}
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground">
-                  <th className="py-1.5 text-left font-medium">Run</th>
-                  <th className="py-1.5 text-right font-medium">When</th>
-                  <th className="py-1.5 text-right font-medium">H</th>
-                  <th className="py-1.5 text-right font-medium">Shocks</th>
-                  <th className="py-1.5 text-right font-medium">R / A / G</th>
-                  <th className="py-1.5 text-right font-medium">Motor CR</th>
-                  <th className="py-1.5 text-right font-medium">SCR</th>
-                  <th className="py-1.5 text-right font-medium">Action</th>
+              <thead className="bg-muted/40">
+                <tr className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <th className="w-8 px-2 py-2 text-left"></th>
+                  <th className="px-2 py-2 text-left">Run at</th>
+                  <th className="px-2 py-2 text-right">Horizon</th>
+                  <th className="px-2 py-2 text-right">Shocks</th>
+                  <th className="px-2 py-2 text-right">R · A · G</th>
+                  <th className="px-2 py-2 text-right">Motor CR</th>
+                  <th className="px-2 py-2 text-right">SCR</th>
+                  <th className="px-2 py-2 text-right"></th>
                 </tr>
               </thead>
               <tbody>
                 {runs.map((r) => {
                   const checked = compareSelection.includes(r.id);
                   return (
-                    <tr key={r.id} className="border-b border-border/40">
-                      <td className="py-1">
+                    <tr
+                      key={r.id}
+                      className="border-t border-border/60 transition-colors hover:bg-accent/30"
+                    >
+                      <td className="px-2 py-1.5">
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleCompareSelection(r.id)}
+                          className="accent-primary"
                         />
                       </td>
-                      <td className="py-1 text-right text-muted-foreground" title={r.run_at}>
-                        <Clock className="inline h-3 w-3" />{" "}
-                        {new Date(r.run_at).toLocaleString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                      <td className="px-2 py-1.5 text-foreground/80" title={r.run_at}>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="h-3 w-3 text-muted-foreground/70" />
+                          {new Date(r.run_at).toLocaleString(undefined, {
+                            month: "short",
+                            day: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
                       </td>
-                      <td className="py-1 text-right tabular-nums">{r.horizon_months}M</td>
-                      <td className="py-1 text-right tabular-nums">{r.shock_count}</td>
-                      <td className="py-1 text-right tabular-nums">
-                        <span className="text-red-500">{r.breach_red}</span>
-                        {" / "}
-                        <span className="text-amber-500">{r.breach_amber}</span>
-                        {" / "}
-                        <span className="text-emerald-500">{r.breach_green}</span>
+                      <td className="px-2 py-1.5 text-right font-medium tabular-nums">{r.horizon_months}M</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">{r.shock_count}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">
+                        <span className="font-semibold text-red-500">{r.breach_red}</span>
+                        <span className="text-muted-foreground/40"> · </span>
+                        <span className="font-medium text-amber-600 dark:text-amber-400">{r.breach_amber}</span>
+                        <span className="text-muted-foreground/40"> · </span>
+                        <span className="text-emerald-600 dark:text-emerald-400">{r.breach_green}</span>
                       </td>
-                      <td className="py-1 text-right tabular-nums">
+                      <td className="px-2 py-1.5 text-right tabular-nums">
                         {r.headline_motor_combined != null
                           ? fmtNumber(r.headline_motor_combined)
                           : "—"}
                       </td>
-                      <td className="py-1 text-right tabular-nums">
+                      <td className="px-2 py-1.5 text-right tabular-nums">
                         {r.headline_scr != null ? fmtNumber(r.headline_scr) : "—"}
                       </td>
-                      <td className="py-1 text-right">
+                      <td className="px-2 py-1.5 text-right">
                         <button
                           onClick={() => loadRun(r.id)}
-                          className="text-primary hover:underline"
+                          className="rounded-md px-2 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
                         >
-                          load
+                          Load
                         </button>
                       </td>
                     </tr>
@@ -2154,12 +2243,44 @@ function SaveScenarioModal({
 // ---------------------------------------------------------------------------
 
 export default function MacroShockPage() {
-  const { fetchCatalogue, loading, error, result, variables, shocks } = useMacroShockStore();
+  const {
+    fetchCatalogue,
+    loading,
+    error,
+    result,
+    variables,
+    shocks,
+    pendingSource,
+    applyPrefill,
+    clearPendingSource,
+  } = useMacroShockStore();
   const [saveOpen, setSaveOpen] = useState(false);
+  const router = useRouter();
+  const searchParams = useSearchParams();
 
   useEffect(() => {
     fetchCatalogue();
   }, [fetchCatalogue]);
+
+  // Prism hand-off: if we were launched with ?prefill=prism, read the payload
+  // from sessionStorage, apply it to the store, then strip the query param so
+  // reloads don't re-apply.
+  useEffect(() => {
+    if (searchParams.get("prefill") !== "prism") return;
+    try {
+      const raw = sessionStorage.getItem("prism-prefill");
+      if (!raw) return;
+      const payload = JSON.parse(raw);
+      if (payload && typeof payload === "object" && payload.shocks && payload.source) {
+        applyPrefill(payload);
+      }
+      sessionStorage.removeItem("prism-prefill");
+    } catch {
+      /* malformed payload — silently drop */
+    } finally {
+      router.replace("/scenarios/macro");
+    }
+  }, [searchParams, applyPrefill, router]);
 
   const hasShocks = Object.keys(shocks).length > 0;
 
@@ -2169,21 +2290,58 @@ export default function MacroShockPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Sparkles className="h-6 w-6" /> Macro Shock Simulator — ABSA Insurance
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Stress-test directional sensitivity to macro shocks. All baselines and
-          elasticities trace to a real source — no mock data.
-        </p>
-      </div>
+      <PageHeader
+        title="Macro Shock Simulator"
+        subtitle="Stress-test directional sensitivity to macro shocks. All baselines and elasticities trace to a real source — no mock data."
+        icon={Sparkles}
+        eyebrow="ABSA Insurance"
+      />
 
       {error && (
         <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-600 flex items-center gap-2">
           <AlertTriangle className="h-4 w-4" /> {error}
         </div>
       )}
+
+      {/* Prism breadcrumb — shown while the pre-fill is pending (before
+          the user clicks Run) and after the run completes (from result). */}
+      {(() => {
+        const src =
+          pendingSource ??
+          (result?.source_type === "threat_cluster"
+            ? {
+                type: "threat_cluster" as const,
+                title:
+                  (result.source_snapshot_json as { title?: string } | null | undefined)
+                    ?.title ?? "threat cluster",
+                snapshot: result.source_snapshot_json ?? {},
+              }
+            : null);
+        if (!src) return null;
+        return (
+          <div className="flex items-center justify-between rounded-md border border-primary/30 bg-primary/[0.06] px-3 py-2 text-sm">
+            <span className="flex items-center gap-2 text-foreground">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
+                Prism
+              </span>
+              <span className="text-muted-foreground">·</span>
+              <span>
+                Simulated from cluster:{" "}
+                <span className="font-medium text-foreground">{src.title}</span>
+              </span>
+            </span>
+            {pendingSource && (
+              <button
+                onClick={clearPendingSource}
+                className="text-xs text-muted-foreground hover:text-foreground"
+                title="Detach this run from the source cluster"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       <div className="grid gap-5 lg:grid-cols-[320px_1fr] items-start">
         <ShockControlPanel onSave={() => setSaveOpen(true)} />
@@ -2192,6 +2350,9 @@ export default function MacroShockPage() {
 
           {result ? (
             <>
+              <div className="flex items-center justify-end">
+                <GovernanceDrawerTrigger kind="shock" id={result.id} label="Shock governance" />
+              </div>
               <HeadlineCards />
               <NarrativePanel />
               <CascadeViewPanel />

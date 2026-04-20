@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { LayoutDashboard } from "lucide-react";
 import { useDashboardStore } from "@/stores/useDashboardStore";
 import StatCards from "@/components/dashboard/StatCards";
 import RiskRadarChart from "@/components/dashboard/RiskRadarChart";
@@ -10,6 +11,7 @@ import RiskThemesChart from "@/components/dashboard/RiskThemesChart";
 import CommandCenter from "@/components/dashboard/CommandCenter";
 import BriefingSummaryWidget from "@/components/dashboard/BriefingSummaryWidget";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
+import PageHeader from "@/components/shared/PageHeader";
 
 export default function DashboardPage() {
   const { summary, radarData, trendData, topRisks, themeData, dateMode, setDateMode, loading, fetchAll } =
@@ -23,12 +25,11 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Risk Dashboard</h1>
-        <p className="text-sm text-muted-foreground">
-          Real-time overview of your risk landscape
-        </p>
-      </div>
+      <PageHeader
+        title="Risk Summary"
+        subtitle="Real-time overview of your risk landscape"
+        icon={LayoutDashboard}
+      />
 
       {/* 1. KPIs */}
       <StatCards summary={summary} />

@@ -6,6 +6,12 @@ import { useContextStore } from "@/stores/useContextStore";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
 import Badge from "@/components/shared/Badge";
 import Link from "next/link";
+import { cn } from "@/lib/utils";
+import PageHeader from "@/components/shared/PageHeader";
+import {
+  PrismPanel,
+  type MacroImplications,
+} from "@/components/prism/PrismPanel";
 import {
   FileText,
   RefreshCw,
@@ -98,61 +104,85 @@ interface Cluster {
   impact?: string;
   first_seen?: string;
   latest?: string;
+  macro_implications?: MacroImplications;
 }
 
 function ClusterCard({ cluster, rank }: { cluster: Cluster; rank: number }) {
   const [expanded, setExpanded] = useState(false);
+  const selectedRegions = useContextStore((s) => s.selectedRegions);
 
   // Build the risks page URL with cluster risk IDs
   const viewRisksUrl = `/risks?ids=${cluster.risk_ids.join(",")}`;
 
+  // Prism panel: only show when the active region context includes South
+  // Africa AND the backend produced implications for this cluster.
+  const showPrism =
+    selectedRegions.includes("South Africa") && !!cluster.macro_implications;
+
+  // Severity accent — colored left-edge bar makes severity scannable at a glance.
+  const severityAccent =
+    cluster.max_severity >= 8
+      ? "before:bg-red-500"
+      : cluster.max_severity >= 6
+        ? "before:bg-orange-500"
+        : cluster.max_severity >= 4
+          ? "before:bg-amber-500"
+          : "before:bg-emerald-500";
+
   return (
     <div
-      className={`rounded-lg border bg-card transition-all ${
-        cluster.max_severity >= 8
-          ? "border-red-500/30"
-          : cluster.max_severity >= 6
-            ? "border-orange-500/20"
-            : "border-border"
-      }`}
+      className={cn(
+        "group relative overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.03)] transition-[box-shadow,border-color] duration-200",
+        "hover:border-border/70 hover:shadow-[0_4px_14px_-6px_rgb(0_0_0/0.08)]",
+        // Left severity accent bar
+        "before:absolute before:inset-y-0 before:left-0 before:w-[3px]",
+        severityAccent
+      )}
     >
       <button
         onClick={() => setExpanded(!expanded)}
-        className="flex w-full items-start gap-3 p-4 text-left"
+        className="flex w-full items-start gap-3 p-4 pl-5 text-left"
       >
         {/* Rank circle */}
         <div
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+          className={cn(
+            "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums",
             rank <= 3
-              ? `${severityColor(cluster.max_severity)} text-white`
+              ? `${severityColor(cluster.max_severity)} text-white shadow-sm`
               : "bg-muted text-muted-foreground"
-          }`}
+          )}
         >
           {rank}
         </div>
 
-        <div className="flex-1 min-w-0 space-y-1.5">
-          <h4 className="text-sm font-semibold text-foreground leading-tight">
+        <div className="flex-1 min-w-0 space-y-2">
+          <h4 className="text-sm font-semibold text-foreground leading-snug tracking-tight">
             {cluster.title}
           </h4>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="default">{cluster.category}</Badge>
-            <span className="text-xs text-muted-foreground">
-              {cluster.risk_count} signal{cluster.risk_count !== 1 ? "s" : ""}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Badge variant="default" weight="soft" size="xs">
+              {cluster.category}
+            </Badge>
+            <span className="text-[11px] text-muted-foreground">
+              <span className="tabular-nums font-medium text-foreground/70">
+                {cluster.risk_count}
+              </span>{" "}
+              signal{cluster.risk_count !== 1 ? "s" : ""}
             </span>
-            <span className="text-xs text-muted-foreground">
-              &middot;
-            </span>
-            <span className={`text-xs font-semibold ${severityTextColor(cluster.max_severity)}`}>
+            <span className="text-muted-foreground/40">·</span>
+            <span className={cn("text-[11px] font-semibold tabular-nums", severityTextColor(cluster.max_severity))}>
               Severity {cluster.max_severity}/10
             </span>
             {cluster.severity_trend && cluster.severity_trend !== "stable" && (
               <span className="inline-flex items-center gap-0.5">
                 {trendIcon(cluster.severity_trend)}
-                <span className={`text-[10px] font-medium ${
-                  cluster.severity_trend === "escalating" ? "text-red-500" : "text-green-500"
-                }`}>
+                <span
+                  className={cn(
+                    "text-[10px] font-medium",
+                    cluster.severity_trend === "escalating" ? "text-red-500" : "text-emerald-600"
+                  )}
+                >
                   {trendLabel(cluster.severity_trend)}
                 </span>
               </span>
@@ -238,6 +268,15 @@ function ClusterCard({ cluster, rank }: { cluster: Cluster; rank: number }) {
             <Eye className="h-3 w-3" />
             View {cluster.risk_count} Related Risk{cluster.risk_count !== 1 ? "s" : ""}
           </Link>
+
+          {/* Prism — macro driver implications + shock bridge */}
+          {showPrism && cluster.macro_implications && (
+            <PrismPanel
+              clusterTitle={cluster.title}
+              implications={cluster.macro_implications}
+              clusterSnapshot={cluster as unknown as Record<string, unknown>}
+            />
+          )}
         </div>
       )}
     </div>
@@ -427,28 +466,29 @@ export default function BriefingPage() {
 
   return (
     <div className="space-y-6">
-      {/* ── Header ──────────────────────────────────────── */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">
-            Intelligence Briefing
-          </h1>
-          <div className="mt-1 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+      <PageHeader
+        title="Risk Briefing"
+        subtitle="AI-generated intelligence brief — clustered threats, trends, and recommended actions."
+        icon={FileText}
+        meta={
+          <>
             {briefDate && <span>{formatBriefDate(briefDate)}</span>}
             {selectedRegions.length > 0 && (
-              <Badge variant="info">{selectedRegions[0]}</Badge>
+              <Badge variant="info" weight="soft">{selectedRegions[0]}</Badge>
             )}
-          </div>
-        </div>
-        <button
-          onClick={generate}
-          disabled={generating}
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-4 w-4 ${generating ? "animate-spin" : ""}`} />
-          {generating ? "Generating..." : "Regenerate"}
-        </button>
-      </div>
+          </>
+        }
+        actions={
+          <button
+            onClick={generate}
+            disabled={generating}
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${generating ? "animate-spin" : ""}`} />
+            {generating ? "Generating…" : "Regenerate"}
+          </button>
+        }
+      />
 
       {/* ── Timeframe Selector ──────────────────────────── */}
       <div className="flex items-center gap-2">

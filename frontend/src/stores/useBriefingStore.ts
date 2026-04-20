@@ -109,23 +109,17 @@ export const useBriefingStore = create<BriefingState>((set, get) => ({
     set({ generating: true, error: null });
     try {
       const { selectedRegions, selectedDomain } = useContextStore.getState();
-      const { days } = get();
+      const { days, fetchLatest } = get();
       const params: Record<string, any> = {};
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
       if (selectedDomain) params.domain = selectedDomain;
       params.days = days;
-      const { data } = await api.post("/briefing/generate", null, { params });
-      set({
-        narrative: data.narrative,
-        clusters: data.clusters || [],
-        trends: data.trends,
-        actions: data.actions || [],
-        domainVariableSummary: data.domain_variable_summary || [],
-        briefDate: data.brief_date,
-        totalRisks: data.total_risks || 0,
-        criticalRisks: data.critical_risks || 0,
-        generating: false,
-      });
+      // POST /briefing/generate returns only a summary ({risk_count, cluster_count, ...}),
+      // not the full payload. Kick the full fetch so narrative/clusters/trends/actions
+      // actually refresh in the UI.
+      await api.post("/briefing/generate", null, { params });
+      await fetchLatest();
+      set({ generating: false });
     } catch (e: any) {
       set({ error: e.response?.data?.detail || "Failed to generate brief", generating: false });
     }

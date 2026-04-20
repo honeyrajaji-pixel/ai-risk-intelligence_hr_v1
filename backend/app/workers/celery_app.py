@@ -17,6 +17,7 @@ celery_app = Celery(
         "app.workers.tasks.generate_briefing",
         "app.workers.tasks.pipeline_tasks",
         "app.workers.tasks.data_retention",
+        "app.workers.tasks.dedupe_risks",
         "app.workers.tasks.macro_tasks",
     ],
 )
@@ -66,6 +67,12 @@ celery_app.conf.beat_schedule = {
     "enforce-data-retention": {
         "task": "app.workers.tasks.data_retention.enforce_retention_policy",
         "schedule": crontab(hour=0, minute=0),
+    },
+    # Dedup: collapse risk_items that collide on raw_signal_id.
+    # Runs AFTER retention so the two can't race.
+    "dedupe-duplicate-risks": {
+        "task": "app.workers.tasks.dedupe_risks.cleanup_duplicate_risks",
+        "schedule": crontab(hour=1, minute=0),
     },
     # Macro shock simulator: refresh latest market data daily at 06:30 UTC
     "refresh-macro-series-daily": {

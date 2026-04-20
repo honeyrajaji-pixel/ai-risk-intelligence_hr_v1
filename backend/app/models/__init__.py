@@ -26,6 +26,11 @@ from app.models.macro import (
     ShockScenario,
     ShockRun,
 )
+from app.models.governance import (
+    IngestionSource,
+    InternalPolicy,
+    AgentRun,
+)
 
 __all__ = [
     "Base", "TimestampMixin",
@@ -52,4 +57,5 @@ __all__ = [
     "MacroLink", "MacroMicroLink",
     "MicroVariableBaseline",
     "ShockScenario", "ShockRun",
+    "IngestionSource", "InternalPolicy", "AgentRun",
 ]

@@ -12,6 +12,13 @@ export interface KRIItem {
   amber_max: number;
   current_value: number | null;
   unit: string;
+  /**
+   * Polarity of the KRI:
+   *   "higher_is_worse"  — green_max < amber_max, e.g. claims ratio
+   *   "higher_is_better" — green_max > amber_max, e.g. investment yield
+   * Used by the UI to flip the ≤/≥ operator and the threshold-bar gradient.
+   */
+  direction: "higher_is_worse" | "higher_is_better";
   status: "green" | "amber" | "red" | "unknown";
   signal_count: number;
   last_updated: string | null;

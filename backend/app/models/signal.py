@@ -2,7 +2,7 @@ import enum
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, DateTime, Enum, JSON, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin
@@ -28,3 +28,9 @@ class RawSignal(Base, TimestampMixin):
     content_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     metadata_json: Mapped[dict | None] = mapped_column(JSON)
     is_processed: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    # Link to the authoritative source in ingestion_sources. Nullable because
+    # legacy rows have no link; new fetchers populate this.
+    source_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("ingestion_sources.id", ondelete="SET NULL"),
+        nullable=True, index=True,
+    )

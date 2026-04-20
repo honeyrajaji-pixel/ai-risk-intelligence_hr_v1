@@ -67,12 +67,26 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
+    /* Enable Inter's contextual alternates + tabular defaults — small but
+       visible refinement on numbers and ligatures, characteristic of Linear /
+       Vercel / Plaid typography. */
+    font-feature-settings: "rlig" 1, "calt" 1, "ss01" 1, "cv11" 1;
+  }
+  /* Headings get a subtle negative tracking that reads more premium at
+     small-to-medium sizes without looking crammed on larger displays. */
+  h1, h2, h3, h4 {
+    @apply tracking-tight;
+  }
+  /* Tabular numbers for every time we show a metric: keeps columns aligned
+     without manually annotating each cell. */
+  .tabular-nums, [data-tabular] {
+    font-variant-numeric: tabular-nums;
   }
 }
 
 @layer components {
   .card {
-    @apply bg-card text-card-foreground rounded-lg border border-border shadow-sm;
+    @apply bg-card text-card-foreground rounded-xl border border-border shadow-[0_1px_2px_0_rgb(0_0_0/0.03)];
   }
   .card-header {
     @apply px-6 py-4 border-b border-border;

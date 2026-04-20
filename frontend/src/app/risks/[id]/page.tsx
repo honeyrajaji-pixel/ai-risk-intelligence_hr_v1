@@ -9,6 +9,7 @@ import type { DomainImpact } from "@/lib/types";
 import { RISK_CATEGORY_LABELS, SUBCATEGORY_LABELS } from "@/lib/constants";
 import { formatDateTime, formatDate } from "@/lib/utils";
 import Link from "next/link";
+import { GovernanceDrawerTrigger } from "@/components/governance/GovernanceDrawer";
 import {
   ArrowLeft,
   ExternalLink,
@@ -258,13 +259,14 @@ export default function RiskDetailPage() {
               )}
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge variant={severityBadgeVariant(risk.severity)} className="text-sm">
               Severity: {risk.severity}/10
             </Badge>
             <Badge variant="info" className="text-sm">
               Confidence: {(risk.confidence * 100).toFixed(0)}%
             </Badge>
+            <GovernanceDrawerTrigger kind="risk" id={risk.id} />
           </div>
         </div>
       </div>

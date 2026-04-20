@@ -61,7 +61,7 @@ export default function PipelinePage() {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
             <Activity className="h-6 w-6 text-primary" />
-            Pipeline Tracker
+            Risk Processing
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Monitor and manage data ingestion, processing, and digest generation

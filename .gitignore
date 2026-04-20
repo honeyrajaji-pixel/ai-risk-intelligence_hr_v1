@@ -63,3 +63,6 @@ backend/celerybeat-schedule.*
 # Local presentation/deck working files
 decks/node_modules/
 decks/package-lock.json
+
+# Setup-script output (big data bundles)
+backup/

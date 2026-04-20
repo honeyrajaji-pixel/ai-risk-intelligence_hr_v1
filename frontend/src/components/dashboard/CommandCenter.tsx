@@ -70,7 +70,7 @@ export default function CommandCenter() {
           Pipeline Command Center
         </h2>
         <Link
-          href="/pipeline"
+          href="/risk-processing"
           className="flex items-center gap-1 text-xs text-primary hover:underline"
         >
           View All <ArrowRight className="h-3 w-3" />
@@ -80,14 +80,14 @@ export default function CommandCenter() {
       {/* Intelligence Quick Nav */}
       <div className="mt-4 flex gap-2">
         <Link
-          href="/briefing"
+          href="/risk-briefing"
           className="flex items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs font-medium text-foreground hover:bg-muted/50 transition-colors"
         >
           <FileText className="h-3.5 w-3.5" />
           Briefing
         </Link>
         <Link
-          href="/graph"
+          href="/graphs"
           className="flex items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs font-medium text-foreground hover:bg-muted/50 transition-colors"
         >
           <Network className="h-3.5 w-3.5" />

@@ -84,29 +84,40 @@ def compute_kri_values(db: Session, days: int = 30, region: str | None = None) -
             unchanged += 1
             continue
 
-        # Calculate signal pressure
+        # We treat the signal's `direction` as *worsening pressure on the KRI*
+        # (stress/increase = KRI is being pushed toward breach, decrease = KRI
+        # is easing). This accumulates the same way regardless of whether the
+        # KRI's polarity is higher_is_worse or higher_is_better.
         pressure = 0.0
         for s in signals:
             mag = MAG_WEIGHT.get(s.get("magnitude", "low"), 0.5)
-            direction = DIR_SIGN.get(s.get("direction", ""), 0.5)
-            pressure += mag * direction
+            sign = DIR_SIGN.get(s.get("direction", ""), 0.5)
+            pressure += mag * sign
 
-        # Baseline: midpoint between green_max and amber_max
+        # Baseline: midpoint between green_max and amber_max. abs() keeps
+        # the arithmetic sane for higher_is_better KRIs where the seed
+        # convention is green_max >= amber_max.
         baseline = (t.green_max + t.amber_max) / 2.0
 
-        # Scale factor: how much one unit of pressure shifts the value
-        # We use the range between green and amber as the scale
+        # Scale factor — use the absolute threshold range so inverted
+        # thresholds still produce a positive scale.
         threshold_range = abs(t.amber_max - t.green_max)
         if threshold_range == 0:
             threshold_range = baseline * 0.1 or 1.0
 
-        # Normalize pressure by signal count to get average, then scale
         avg_pressure = pressure / len(signals)
-        # Each unit of avg_pressure shifts by ~20% of the threshold range
-        shift = avg_pressure * threshold_range * 0.2
+
+        # Convert worsening pressure to a numeric shift. For higher_is_worse,
+        # "worsening" = numeric value UP. For higher_is_better, "worsening"
+        # = numeric value DOWN. One polarity flip here, applied once.
+        polarity = -1.0 if t.direction == "higher_is_better" else 1.0
+        shift = avg_pressure * threshold_range * 0.2 * polarity
 
         computed_value = round(baseline + shift, 2)
-        # Clamp to reasonable bounds (0 to 2x amber_max)
+        # Clamp to reasonable bounds. Use max(green,amber) * 2 as the upper
+        # limit and 0 as the lower — works for both directions because the
+        # seed values are all positive and the scale is symmetric around
+        # the baseline.
         upper_bound = max(t.green_max, t.amber_max) * 2.0
         computed_value = max(0.0, min(computed_value, upper_bound))
 
@@ -136,13 +147,22 @@ def compute_kri_values(db: Session, days: int = 30, region: str | None = None) -
         domain_slug = t.domain.slug if t.domain else None
         if not domain_slug or t.current_value is None:
             continue
-        # Determine status
-        if t.current_value <= t.green_max:
-            status = "green"
-        elif t.current_value <= t.amber_max:
-            status = "amber"
+        # Determine status — direction-aware. higher_is_better flips the
+        # comparison (green when current >= green_max).
+        if t.direction == "higher_is_better":
+            if t.current_value >= t.green_max:
+                status = "green"
+            elif t.current_value >= t.amber_max:
+                status = "amber"
+            else:
+                status = "red"
         else:
-            status = "red"
+            if t.current_value <= t.green_max:
+                status = "green"
+            elif t.current_value <= t.amber_max:
+                status = "amber"
+            else:
+                status = "red"
 
         key = (domain_slug, t.variable_slug)
         signal_count = len(impact_index.get(key, []))

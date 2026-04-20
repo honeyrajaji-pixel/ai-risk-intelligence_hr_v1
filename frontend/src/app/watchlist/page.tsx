@@ -92,7 +92,7 @@ export default function WatchlistPage() {
       if (wl.regions_json?.length) {
         useContextStore.getState().setRegions(wl.regions_json);
       }
-      router.push("/dashboard");
+      router.push("/risk-summary");
     },
     [router]
   );

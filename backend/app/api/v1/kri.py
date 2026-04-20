@@ -25,9 +25,33 @@ class CurrentValueUpdate(BaseModel):
     value: float
 
 
-def _get_status(current, green_max, amber_max):
+def _get_status(current, green_max, amber_max, direction: str = "higher_is_worse"):
+    """Traffic-light status, honouring the KRI's directional polarity.
+
+    direction = "higher_is_worse" (claims ratio, lapse, opex etc.):
+        green when current <= green_max (lower = better)
+        amber when current <= amber_max
+        red   otherwise
+
+    direction = "higher_is_better" (SCR, investment yield, asset value etc.):
+        green when current >= green_max (higher = better)
+        amber when current >= amber_max
+        red   otherwise
+
+        Note: for higher_is_better KRIs the convention in the seed data is
+        green_max >= amber_max (e.g. green=8, amber=6) — so "current above
+        green_max" is green, between green and amber is amber, below amber
+        is red. Inverted relative to higher_is_worse.
+    """
     if current is None:
         return "unknown"
+    if direction == "higher_is_better":
+        if current >= green_max:
+            return "green"
+        if current >= amber_max:
+            return "amber"
+        return "red"
+    # default: higher_is_worse
     if current <= green_max:
         return "green"
     if current <= amber_max:
@@ -70,7 +94,10 @@ async def kri_status(domain: str | None = None, db: AsyncSession = Depends(get_d
             "amber_max": t.amber_max,
             "current_value": t.current_value,
             "unit": t.unit,
-            "status": _get_status(t.current_value, t.green_max, t.amber_max),
+            # Surface direction so the frontend can flip the ≤/≥ operator and
+            # the threshold bar gradient for higher_is_better KRIs.
+            "direction": t.direction,
+            "status": _get_status(t.current_value, t.green_max, t.amber_max, t.direction),
             "signal_count": signal_count,
             "last_updated": str(t.last_updated) if t.last_updated else None,
         })
