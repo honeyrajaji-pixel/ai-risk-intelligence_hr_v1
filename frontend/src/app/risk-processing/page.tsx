@@ -6,6 +6,7 @@ import QuickActions from "@/components/pipeline/QuickActions";
 import ActiveJobCard from "@/components/pipeline/ActiveJobCard";
 import JobHistoryTable from "@/components/pipeline/JobHistoryTable";
 import PipelineHealthBar from "@/components/pipeline/PipelineHealthBar";
+import ConversionFrameworkPanel from "@/components/pipeline/ConversionFrameworkPanel";
 import {
   Activity,
   Zap,
@@ -94,6 +95,9 @@ export default function PipelinePage() {
         </h2>
         <QuickActions />
       </div>
+
+      {/* How the agent converts signals → risks (framework transparency) */}
+      <ConversionFrameworkPanel />
 
       {/* Active Jobs Section */}
       {activeJobs.length > 0 && (
