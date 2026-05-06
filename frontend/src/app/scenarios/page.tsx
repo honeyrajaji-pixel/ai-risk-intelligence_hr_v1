@@ -493,12 +493,17 @@ function ScenarioCard({
       <button
         onClick={onRun}
         disabled={disabled}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed"
       >
         {running ? (
           <>
             <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary-foreground/30 border-t-primary-foreground" />
             Running...
+          </>
+        ) : disabled ? (
+          <>
+            <Play className="h-4 w-4 opacity-50" />
+            Run Scenario
           </>
         ) : (
           <>
