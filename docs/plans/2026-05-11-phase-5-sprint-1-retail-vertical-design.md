@@ -504,30 +504,73 @@ Other categories' retail entries → Sprint 3.
 
 ## 7. Real-signal seeding for the demo cluster
 
-The audience must see a *real* cluster on Clustering for Risk, not a fixture. Per SME guidance: "seed data that is actually true and happening".
+The audience must see a *real* cluster on Clustering for Risk, not a fixture. Per SME guidance: **"seed data that is actually true and happening"** — meaning fresh, sourced retail-banking signals pulled from feeds the platform would consume in production, not a hand-curated CSV snapshot.
 
-### 7.1 Seeding pipeline (uses existing ingestion path)
+### 7.1 Approach — extend the existing source registry, then let the pipeline run
 
-1. Curate ~30 real public articles published in the last 12 months covering SA household credit stress:
-    - NCR Consumer Credit reports (Q3-24, Q4-24)
-    - SARB Financial Stability Review (Nov-24, May-24)
-    - Moneyweb / BusinessTech / Daily Maverick coverage of mortgage default trends
-    - Reuters / Bloomberg coverage of SARB rate hike implications
-    - Bank disclosures (ABSA AR2024, FirstRand H1-25 results) on retail credit
-2. Format as CSV with columns: `title · source · source_url · published_at · content` (excerpt).
-3. Ingest through the existing `/api/v1/upload` pipeline (same path as the production CSV upload feature). Signals go through the orchestrator → severity → cluster pipeline organically.
-4. Verify: at least one tight credit-category cluster emerges with ≥ 5 constituent signals, severity ≥ 6, escalating trend.
-5. If clustering doesn't converge naturally on the desired narrative, add 2–3 more signals on the under-represented sub-theme. Never hand-edit the cluster.
+The platform already ingests RSS via the `DataSource` table consumed by `ingest_all_rss_feeds` (every 30 min). The fix is **adding retail-banking-relevant sources to that registry** and letting the existing pipeline pull the last 30 days. No fixture CSV, no one-shot upload — the demo cluster is whatever the platform's normal ingestion path produces.
 
-### 7.2 Why this matters
+### 7.2 SA retail-banking sources to add
 
-Every cluster the audience will probe is traceable to a real, dated public article. "Where did this signal come from?" — open the URL, read the article. The audience can take that home and verify it themselves.
+Six publisher feeds + four Google-News keyword feeds, all targeting SA retail credit, household debt, and banking. Added as `DataSource` rows in `backend/data/seeds/phase5_retail_banking_sources.yaml`:
 
-The synthetic-anchored data is honestly flagged (§4.5) for cases where real data is genuinely unavailable. The cluster signals are NOT in that bucket — they're real, sourced, and the audience can self-verify.
+| # | Source | Type | Feed URL (verified at seed time) | category_hint |
+|---|---|---|---|---|
+| 1 | **Moneyweb** | publisher RSS | `https://www.moneyweb.co.za/feed/` | credit |
+| 2 | **BusinessTech — Finance** | publisher RSS | `https://businesstech.co.za/news/finance/feed/` | credit |
+| 3 | **Daily Maverick — Business Maverick** | publisher RSS | `https://www.dailymaverick.co.za/section/business-maverick/feed/` | credit |
+| 4 | **News24 Fin24** | publisher RSS | `https://www.news24.com/fin24/rss` | credit |
+| 5 | **Business Day** | publisher RSS | `https://www.businesslive.co.za/bd/rss/` | credit |
+| 6 | **Engineering News — Banking & Finance** | publisher RSS | `https://www.engineeringnews.co.za/rss/topic/banking-finance` | credit |
+| 7 | Google News keyword: **"South Africa mortgage NPL"** | aggregator | `https://news.google.com/rss/search?q=%22south+africa%22+mortgage+NPL+OR+arrears&hl=en-ZA` | credit |
+| 8 | Google News keyword: **"SARB repo rate hike"** | aggregator | `https://news.google.com/rss/search?q=SARB+repo+rate+hike+south+africa&hl=en-ZA` | credit |
+| 9 | Google News keyword: **"SA household debt"** | aggregator | `https://news.google.com/rss/search?q=%22south+africa%22+household+debt+OR+%22debt+service%22&hl=en-ZA` | credit |
+| 10 | Google News keyword: **"NCR South Africa credit"** | aggregator | `https://news.google.com/rss/search?q=NCR+%22national+credit+regulator%22+south+africa&hl=en-ZA` | regulatory |
 
-### 7.3 Storage of the curated CSV
+Feed URLs above are starting points — verified live by the seeding script before insertion (HEAD request returning 200; valid feedparser parse). If a feed has changed structure or moved, the seeder fails loudly and the URL is corrected before commit. **No URL is added blindly.**
 
-Lives at `backend/data/seeds/phase5_retail_credit_signals.csv` — git-tracked, reviewable, reproducible. Ingestion is a one-shot script: `python -m app.scripts.seed_phase5_demo_signals`.
+The existing `MAX_SIGNAL_AGE_DAYS` config controls the look-back window — set to 30 for the demo run, matching the SME guidance of "last 30 days kind".
+
+### 7.3 Why these sources
+
+- **Moneyweb / BusinessTech / Daily Maverick / Business Day** — the four most-cited SA financial dailies. Anything that breaks on SA retail credit shows up across these within 24 hours.
+- **News24 Fin24** — broader audience, often the first publisher of bank announcements.
+- **Engineering News — Banking & Finance** — picks up sector-specific commentary the dailies sometimes miss.
+- **Google News keyword feeds** — the four topic-specific queries are the platform's pattern for catching cross-publisher coverage of a narrow topic (already used in the codebase for Reuters via Google News). They give us cross-cutting coverage without us choosing which publishers matter.
+
+The four global / regulatory sources already in the production registry (BIS · ECB · SARB · Reuters banking) **continue ingesting unchanged** — they keep delivering market-wide context that frames the retail cluster.
+
+### 7.4 Seeding pipeline (mechanics)
+
+1. **Insert sources** — `python -m app.scripts.seed_phase5_retail_sources` reads `phase5_retail_banking_sources.yaml`, verifies each feed is live, and upserts into `DataSource`.
+2. **Set look-back** — confirm `MAX_SIGNAL_AGE_DAYS=30` in `.env` for the demo window (we can dial up to 60 if 30 produces a thin cluster).
+3. **Trigger ingestion** — `celery -A app.workers.celery_app:celery_app call app.workers.tasks.ingest_rss.ingest_all_rss_feeds` (or wait for the next 30-min Beat tick).
+4. **Wait for orchestrator** — the existing `process_unprocessed_batch` task chews through signals at 10/batch. For ~150 expected new signals, ~5 min end-to-end.
+5. **Generate briefing** — `celery -A ... call app.workers.tasks.generate_briefing.generate_briefing` produces an `IntelligenceBrief` row, which the Clustering for Risk page reads.
+6. **Verify acceptance criteria** — at least one cluster with: `category=credit`, `risk_count ≥ 5`, `max_severity ≥ 6`, `severity_trend=escalating`, `regions contains "South Africa"`. If not met, see §7.5.
+
+### 7.5 What we do NOT do
+
+- We do **not** hand-edit any cluster, signal, or briefing row to make the demo land. The cluster is whatever the platform's normal pipeline produces from the real feeds.
+- We do **not** maintain a fixture CSV of signals. The seed file is the *source registry*, not the *signal data*.
+- We do **not** cherry-pick which signals survive dedup. The existing hash + semantic dedup runs unchanged.
+
+### 7.6 Fallback if the cluster doesn't converge
+
+If after step 6 no credit cluster emerges with the acceptance criteria, the fallback in priority order is:
+
+1. **Add 2–3 more keyword-feed sources** (e.g., "SA mortgage default", "South Africa credit default swap"). New sources, same pipeline. Re-trigger ingestion.
+2. **Widen `MAX_SIGNAL_AGE_DAYS` to 60** for the demo window.
+3. *(Last resort, with a clear note in the demo-prep checklist)* hand-curate ~10 supplementary signals as a CSV ingested via `/api/v1/upload`, exactly as we'd ingest a real internal-incident CSV. Each signal still carries a real source_url; we're widening the corpus, not faking content.
+
+Fallback (1) and (2) are *configuration tweaks* — the pipeline is unchanged. Fallback (3) is reserved for the worst case and is the only path that touches a CSV.
+
+### 7.7 Storage
+
+- `backend/data/seeds/phase5_retail_banking_sources.yaml` — the source registry additions.
+- `backend/app/scripts/seed_phase5_retail_sources.py` — the live-verify-then-upsert script.
+
+No CSV of signals lives in the repo. The signals themselves arrive at run-time from the feeds.
 
 ---
 
@@ -546,12 +589,15 @@ Schema migration       Adapters + history     Edges + composites     Demo wiring
   Insurance backfill     ~20 series × 120 obs   KRI thresholds         End-to-end demo
   Parity test fixture    backfilled             written                rehearsal · QA
                                                                        Pre-cache demo run
-                                                Vertical switcher
-                                                + Prism vertical-
-                                                aware drivers
+                                                Vertical switcher       Add retail-banking
+                                                + Prism vertical-       RSS sources to the
+                                                aware drivers           DataSource registry,
+                                                                        trigger ingestion,
+                                                                        verify the demo
+                                                                        cluster emerges
 ```
 
-Wk 4 is intentionally lighter — buffer for issues, polish, and rehearsing the storyboard with the actual audience-facing copy.
+Wk 4 is intentionally lighter — buffer for issues, polish, and rehearsing the storyboard with the actual audience-facing copy. The retail-banking-source ingestion runs continuously through Wk 4 so the demo signals stay fresh (last-30-days) on each rehearsal.
 
 ---
 
@@ -581,15 +627,15 @@ This is the rough surface area the implementation plan will detail:
 - `backend/app/api/v1/macro.py` — vertical-aware variables / micro-links responses
 
 **Scripts:**
-- `backend/app/scripts/seed_phase5_retail.py` *(new)*
-- `backend/app/scripts/seed_phase5_demo_signals.py` *(new)*
+- `backend/app/scripts/seed_phase5_retail.py` *(new)* — Domain, micros, edges, composites
+- `backend/app/scripts/seed_phase5_retail_sources.py` *(new)* — verify-then-upsert RSS sources
 
 **Seeds:**
 - `backend/data/seeds/phase5_retail_domain.yaml` *(new)*
 - `backend/data/seeds/phase5_retail_micros.yaml` *(new)*
 - `backend/data/seeds/phase5_retail_edges.yaml` *(new)*
 - `backend/data/seeds/phase5_retail_composites.yaml` *(new)*
-- `backend/data/seeds/phase5_retail_credit_signals.csv` *(new)*
+- `backend/data/seeds/phase5_retail_banking_sources.yaml` *(new)* — 10 retail-credit feeds
 - `backend/data/seeds/cluster_macro_rules.yaml` — append `credit.retail_banking`
 
 **Frontend:**
@@ -629,7 +675,7 @@ Before this spec becomes an implementation plan via `writing-plans`:
 - [ ] Schema additions (§3) — Vertical/Domain elevation strategy reviewed
 - [ ] Retail content (§4) — 13 micros, 20 edges, 3 composites all sane
 - [ ] Synthetic-anchored algorithm (§5.3) — 40% noise factor agreed
-- [ ] Real-signal seeding (§7) — CSV curation approach acceptable
+- [ ] Real-signal seeding (§7) — feed-registry-extension approach acceptable; the 10 retail-banking feeds in §7.2 are the right ones (add / remove publishers as needed)
 - [ ] Demo storyboard (§2) — every step is a real platform behaviour, not a hand-wave
 - [ ] Out-of-scope items (§10) — none of these should be pulled forward without re-planning
 
