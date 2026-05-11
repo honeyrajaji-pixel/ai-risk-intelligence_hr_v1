@@ -223,8 +223,15 @@ class TestElasticitySnapshot:
 
     def test_snapshot_includes_composite_rules(self, us_iran_run):
         snap = us_iran_run["elasticity_snapshot"]
-        assert "motor_combined_ratio" in snap["composite_rules"]
-        assert "life_solvency_capital_ratio" in snap["composite_rules"]
+        # composite_rules is now a list of {target_id, constituent_id, weight} dicts
+        assert isinstance(snap["composite_rules"], list)
+        assert len(snap["composite_rules"]) >= 10, (
+            f"Expected >=10 composite rules in snapshot, got {len(snap['composite_rules'])}"
+        )
+        # Each entry must have the expected keys
+        for entry in snap["composite_rules"]:
+            for k in ("target_id", "constituent_id", "weight"):
+                assert k in entry, f"composite_rules entry missing {k!r}: {entry}"
 
 
 # ---------------------------------------------------------------------------

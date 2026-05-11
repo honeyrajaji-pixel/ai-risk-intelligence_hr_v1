@@ -29,6 +29,7 @@ import networkx as nx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.composite_kri import CompositeKriRule
 from app.models.domain import Domain, DomainMicroVariable
 from app.models.macro import (
     MacroLink,
@@ -130,7 +131,14 @@ def build_elasticity_snapshot(
             }
             for l in micro_link_rows
         ],
-        "composite_rules": {k: [list(p) for p in v] for k, v in COMPOSITE_RULES.items()},
+        "composite_rules": [
+            {
+                "target_id": str(r.target_micro_id),
+                "constituent_id": str(r.constituent_micro_id),
+                "weight": r.weight,
+            }
+            for r in db.execute(select(CompositeKriRule)).scalars().all()
+        ],
         "shock_decay_per_quarter": shock_decay_per_quarter,
         "damping_per_period": damping_per_period,
     }
@@ -289,7 +297,7 @@ def run_shock(
 
     # ----- 3b. Derive composite micro deltas (and variance) from constituents -----
     micro_by_slug = {m.slug: m for m in micros}
-    _apply_composite_derivations(micro_delta, micro_var, micro_by_slug, periods)
+    _apply_composite_derivations(db, micro_delta, micro_var, micro_by_slug, periods)
 
     # ----- 4. Build macro_results_json -----
     macro_results: dict[str, list[dict[str, Any]]] = {}
@@ -381,57 +389,69 @@ def run_shock(
 # Composite KRI derivation
 # ---------------------------------------------------------------------------
 
-# Each composite is a weighted blend of constituent micro-variables (in delta-pp
-# / delta-% terms). Weights are realistic order-of-magnitude estimates; analyst
-# can later tune via config.
-COMPOSITE_RULES: dict[str, list[tuple[str, float]]] = {
-    # Motor combined ratio = severity weight + frequency weight + theft + opex
-    "motor_combined_ratio": [
-        ("motor_claims_severity", 0.40),
-        ("motor_claims_frequency", 0.25),
-        ("vehicle_theft_loss_ratio", 0.10),
-        ("operating_expense_ratio", 0.25),
-    ],
-    # Property combined ratio = repair index + reinsurance pass-through + opex
-    "property_combined_ratio": [
-        ("property_repair_cost_index", 0.45),
-        ("reinsurance_cost_passthrough", 0.30),
-        ("operating_expense_ratio", 0.25),
-    ],
-    # SCR ratio responds inversely to liability change and positively to assets
-    # (asset-up or liability-down both improve SCR).
-    "life_solvency_capital_ratio": [
-        ("life_asset_value", 0.55),
-        ("life_liability_value", -0.55),  # liability rise reduces SCR
-        ("investment_portfolio_yield", 0.10),
-    ],
-}
-
 
 def _apply_composite_derivations(
+    db: Session,
     micro_delta: dict[Any, dict[int, float]],
     micro_var: dict[Any, dict[int, float]],
     micro_by_slug: dict[str, "DomainMicroVariable"],
     periods: list[int],
 ) -> None:
-    for composite_slug, parts in COMPOSITE_RULES.items():
-        composite = micro_by_slug.get(composite_slug)
-        if composite is None:
+    """Resolve composite KRIs by querying composite_kri_rules.
+
+    Rules are applied in topological order so composite-on-composite
+    definitions (e.g. retail_provision_coverage references
+    retail_credit_loss_ratio) resolve correctly.
+    """
+    rule_rows = db.execute(select(CompositeKriRule)).scalars().all()
+    if not rule_rows:
+        return
+
+    # Group by target
+    micro_by_id = {m.id: m for m in micro_by_slug.values()}
+    parts_by_target: dict[Any, list[tuple[Any, float]]] = {}
+    for r in rule_rows:
+        parts_by_target.setdefault(r.target_micro_id, []).append(
+            (r.constituent_micro_id, r.weight)
+        )
+
+    # Topological sort over composite targets
+    targets = list(parts_by_target.keys())
+    sorted_targets: list[Any] = []
+    remaining = set(targets)
+    target_set = set(targets)
+    MAX_PASSES = len(targets) * 2 + 1
+    for _ in range(MAX_PASSES):
+        progress = False
+        for t in list(remaining):
+            deps = {
+                cid for cid, _ in parts_by_target[t] if cid in target_set
+            }
+            if not (deps - set(sorted_targets)):
+                sorted_targets.append(t)
+                remaining.discard(t)
+                progress = True
+        if not remaining:
+            break
+        if not progress:
+            raise ValueError(
+                f"Cyclic composite_kri_rules — cannot resolve {remaining!r}"
+            )
+
+    for target_id in sorted_targets:
+        target = micro_by_id.get(target_id)
+        if target is None:
             continue
         for t in periods:
             total = 0.0
             var_total = 0.0
-            for part_slug, weight in parts:
-                part = micro_by_slug.get(part_slug)
-                if part is None:
-                    continue
-                part_d = micro_delta.get(part.id, {}).get(t, 0.0)
-                part_v = micro_var.get(part.id, {}).get(t, 0.0)
-                total += part_d * weight
-                # Var(sum w_i * X_i) = sum w_i^2 * Var(X_i) under independence
-                var_total += (weight ** 2) * part_v
-            micro_delta[composite.id][t] = total
-            micro_var[composite.id][t] = var_total
+            for constituent_id, weight in parts_by_target[target_id]:
+                part_d = micro_delta.get(constituent_id, {}).get(t, 0.0)
+                part_v = micro_var.get(constituent_id, {}).get(t, 0.0)
+                total += weight * part_d
+                var_total += (weight * weight) * part_v
+            micro_delta.setdefault(target_id, {})[t] = total
+            micro_var.setdefault(target_id, {})[t] = var_total
 
 
 def _build_summary(

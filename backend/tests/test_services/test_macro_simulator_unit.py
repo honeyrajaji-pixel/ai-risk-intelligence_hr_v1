@@ -13,16 +13,68 @@ from __future__ import annotations
 
 import math
 from types import SimpleNamespace
+from unittest.mock import MagicMock
+from uuid import UUID
 
 import pytest
 
 from app.services.macro.kri_eval import evaluate_kri_status
 from app.services.macro.simulator import (
-    COMPOSITE_RULES,
     _apply_composite_derivations,
     _effective_elasticity,
     _elasticity_uncertainty,
 )
+
+# ---------------------------------------------------------------------------
+# Hardcoded reference rules (mirrors the DB seed in migration 0015)
+# Used ONLY by the pure-function unit tests below so they stay DB-free.
+# ---------------------------------------------------------------------------
+_REFERENCE_RULES: dict[str, list[tuple[str, float]]] = {
+    "motor_combined_ratio": [
+        ("motor_claims_severity", 0.40),
+        ("motor_claims_frequency", 0.25),
+        ("vehicle_theft_loss_ratio", 0.10),
+        ("operating_expense_ratio", 0.25),
+    ],
+    "property_combined_ratio": [
+        ("property_repair_cost_index", 0.45),
+        ("reinsurance_cost_passthrough", 0.30),
+        ("operating_expense_ratio", 0.25),
+    ],
+    "life_solvency_capital_ratio": [
+        ("life_asset_value", 0.55),
+        ("life_liability_value", -0.55),
+        ("investment_portfolio_yield", 0.10),
+    ],
+}
+
+
+def _make_db_for_slugs(micro_by_slug: dict, rules: dict[str, list[tuple[str, float]]]):
+    """Build a mock db whose .execute().scalars().all() returns CompositeKriRule-like
+    objects derived from a slug-keyed rules dict and a micro_by_slug lookup."""
+    rule_objects = []
+    for target_slug, parts in rules.items():
+        target = micro_by_slug.get(target_slug)
+        if target is None:
+            continue
+        for part_slug, weight in parts:
+            part = micro_by_slug.get(part_slug)
+            if part is None:
+                continue
+            r = SimpleNamespace(
+                target_micro_id=target.id,
+                constituent_micro_id=part.id,
+                weight=weight,
+            )
+            rule_objects.append(r)
+
+    mock_db = MagicMock()
+    scalars_mock = MagicMock()
+    scalars_mock.all.return_value = rule_objects
+    execute_mock = MagicMock()
+    execute_mock.scalars.return_value = scalars_mock
+    mock_db.execute.return_value = execute_mock
+    return mock_db
 
 
 # ---------------------------------------------------------------------------
@@ -149,7 +201,7 @@ class TestCompositeDerivations:
 
     def test_motor_combined_ratio_derives_from_constituents(self):
         """Set known deltas on constituents; verify composite matches the formula."""
-        rule = COMPOSITE_RULES["motor_combined_ratio"]
+        rule = _REFERENCE_RULES["motor_combined_ratio"]
         constituents = [s for s, _ in rule] + ["motor_combined_ratio"]
         micro_by_slug = self._build_micros(constituents)
         periods = [0, 12]
@@ -167,7 +219,8 @@ class TestCompositeDerivations:
         for slug, val in constituent_deltas.items():
             micro_delta[micro_by_slug[slug].id][12] = val
 
-        _apply_composite_derivations(micro_delta, micro_var, micro_by_slug, periods)
+        db = _make_db_for_slugs(micro_by_slug, {"motor_combined_ratio": rule})
+        _apply_composite_derivations(db, micro_delta, micro_var, micro_by_slug, periods)
 
         # Expected composite = Σ (constituent × weight)
         expected = sum(constituent_deltas[s] * w for s, w in rule)
@@ -176,14 +229,14 @@ class TestCompositeDerivations:
 
     def test_scr_uses_negative_weight_on_liability(self):
         """SCR has weight=-0.55 on liability — liability rise should LOWER SCR delta."""
-        rule = COMPOSITE_RULES["life_solvency_capital_ratio"]
+        rule = _REFERENCE_RULES["life_solvency_capital_ratio"]
         # Confirm the rule has a negative weight on life_liability_value
         liability_weight = next(w for s, w in rule if s == "life_liability_value")
         assert liability_weight < 0
 
     def test_composite_variance_under_independence(self):
         """Var(Σ wᵢ Xᵢ) = Σ wᵢ² Var(Xᵢ) — verify the variance accumulator."""
-        rule = COMPOSITE_RULES["motor_combined_ratio"]
+        rule = _REFERENCE_RULES["motor_combined_ratio"]
         constituents = [s for s, _ in rule] + ["motor_combined_ratio"]
         micro_by_slug = self._build_micros(constituents)
         periods = [12]
@@ -195,7 +248,8 @@ class TestCompositeDerivations:
         for slug, _ in rule:
             micro_var[micro_by_slug[slug].id][12] = 1.0
 
-        _apply_composite_derivations(micro_delta, micro_var, micro_by_slug, periods)
+        db = _make_db_for_slugs(micro_by_slug, {"motor_combined_ratio": rule})
+        _apply_composite_derivations(db, micro_delta, micro_var, micro_by_slug, periods)
 
         expected_var = sum(w * w * 1.0 for _, w in rule)
         actual_var = micro_var[micro_by_slug["motor_combined_ratio"].id][12]
@@ -203,12 +257,18 @@ class TestCompositeDerivations:
 
     def test_missing_composite_skipped_silently(self):
         """If a composite slug isn't in the micro_by_slug map, it's skipped."""
-        # Empty map — no composite should be derived, no exception
-        _apply_composite_derivations({}, {}, {}, [0, 12])  # should not raise
+        # Empty db (no rules) — no composite should be derived, no exception
+        mock_db = MagicMock()
+        scalars_mock = MagicMock()
+        scalars_mock.all.return_value = []
+        execute_mock = MagicMock()
+        execute_mock.scalars.return_value = scalars_mock
+        mock_db.execute.return_value = execute_mock
+        _apply_composite_derivations(mock_db, {}, {}, {}, [0, 12])  # should not raise
 
     def test_missing_constituent_contributes_zero(self):
-        """If a constituent is missing, it contributes 0 (not an error)."""
-        rule = COMPOSITE_RULES["motor_combined_ratio"]
+        """If a constituent is missing from micro_delta, it contributes 0 (not an error)."""
+        rule = _REFERENCE_RULES["motor_combined_ratio"]
         # Only include the composite, no constituents
         micro_by_slug = {
             "motor_combined_ratio": SimpleNamespace(
@@ -219,9 +279,11 @@ class TestCompositeDerivations:
         micro_delta = {micro_by_slug["motor_combined_ratio"].id: {12: 0.0}}
         micro_var = {micro_by_slug["motor_combined_ratio"].id: {12: 0.0}}
 
-        _apply_composite_derivations(micro_delta, micro_var, micro_by_slug, periods)
+        # DB returns rules but constituent IDs are not in micro_delta → contributes 0
+        db = _make_db_for_slugs(micro_by_slug, {"motor_combined_ratio": rule})
+        _apply_composite_derivations(db, micro_delta, micro_var, micro_by_slug, periods)
 
-        # No constituents → composite delta stays at 0
+        # No constituents in delta map → composite delta stays at 0
         assert micro_delta[micro_by_slug["motor_combined_ratio"].id][12] == 0.0
 
 
@@ -230,28 +292,31 @@ class TestCompositeDerivations:
 # ---------------------------------------------------------------------------
 
 class TestCompositeRulesShape:
-    """The COMPOSITE_RULES dict is the source of truth for derivation weights.
-    These tests guard against accidental edits that break the model."""
+    """The reference rules mirror the DB seed and guard against accidental weight changes.
+
+    These tests use the in-file _REFERENCE_RULES dict (which mirrors the DB seed
+    from migration 0015) rather than querying the DB — keeping these pure unit tests.
+    """
 
     def test_motor_combined_ratio_weights_sum_to_one(self):
         """Motor combined ratio weights should sum to 1.0 (proper convex combo)."""
-        rule = COMPOSITE_RULES["motor_combined_ratio"]
+        rule = _REFERENCE_RULES["motor_combined_ratio"]
         total = sum(w for _, w in rule)
         assert total == pytest.approx(1.0)
 
     def test_property_combined_ratio_weights_sum_to_one(self):
-        rule = COMPOSITE_RULES["property_combined_ratio"]
+        rule = _REFERENCE_RULES["property_combined_ratio"]
         assert sum(w for _, w in rule) == pytest.approx(1.0)
 
     def test_scr_rule_includes_liability_with_negative_weight(self):
         """Sanity: SCR must include liability with a negative weight."""
-        rule = COMPOSITE_RULES["life_solvency_capital_ratio"]
+        rule = _REFERENCE_RULES["life_solvency_capital_ratio"]
         slugs_and_signs = [(s, w > 0) for s, w in rule]
         assert ("life_liability_value", False) in slugs_and_signs
 
     def test_no_composite_references_itself(self):
         """A composite cannot list itself as a constituent (infinite loop)."""
-        for composite, parts in COMPOSITE_RULES.items():
+        for composite, parts in _REFERENCE_RULES.items():
             for part_slug, _ in parts:
                 assert part_slug != composite, (
                     f"{composite} lists itself as a constituent — would loop"
