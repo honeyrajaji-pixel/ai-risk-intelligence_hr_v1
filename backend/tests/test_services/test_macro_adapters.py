@@ -94,3 +94,24 @@ async def test_statssa_adapter_reads_csv(tmp_path, monkeypatch):
     assert points[0].value == 5.2
     assert points[0].source_type == "statssa"
     assert "P0141" in points[0].source_url
+
+
+@pytest.mark.asyncio
+async def test_sarb_adapter_reads_csv(tmp_path, monkeypatch):
+    from app.services.macro.adapters import SARBAdapter
+
+    seed = tmp_path / "sarb_repo_rate.csv"
+    seed.write_text(
+        "date,value\n2024-01-31,8.25\n2024-02-29,8.25\n2024-03-31,8.50\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "app.services.macro.adapters.sarb._SEED_DIR", tmp_path
+    )
+    adapter = SARBAdapter()
+    points = await adapter.fetch(
+        "sa_repo_rate", date(2024, 1, 1), date(2024, 12, 31)
+    )
+    assert len(points) == 3
+    assert points[2].value == 8.50
+    assert points[0].source_type == "sarb"
