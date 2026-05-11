@@ -67,6 +67,35 @@ def persist_orchestrator_result(
 
     raw_signal = db.get(RawSignal, raw_signal_id)
 
+    # Phase 5: category_hint override for known-noisy LLM classifications.
+    # SA banking/credit news consistently gets routed to `market` or
+    # `regulatory` instead of `credit`. When the SOURCE explicitly hinted
+    # `credit`, prefer the hint over the LLM's adjacent guess. We keep the
+    # original LLM category in processing_metadata for audit.
+    _NOISY_LLM_PICKS_FOR_CREDIT_HINT = {"market", "regulatory", "operational"}
+    _category_override_applied: dict | None = None
+    if raw_signal and raw_signal.metadata_json:
+        _hint = (raw_signal.metadata_json or {}).get("category_hint")
+        if (
+            _hint == "credit"
+            and category_str in _NOISY_LLM_PICKS_FOR_CREDIT_HINT
+        ):
+            _llm_category = category_str
+            category_str = "credit"
+            category = CATEGORY_MAP.get("credit", RiskCategory.OPERATIONAL)
+            _category_override_applied = {
+                "rule": "credit_hint_overrides_market_regulatory_operational",
+                "llm_picked": _llm_category,
+                "hint": _hint,
+            }
+            logger.info(
+                "category_overridden_by_hint",
+                raw_signal_id=str(raw_signal_id),
+                llm_category=_llm_category,
+                final_category="credit",
+                hint=_hint,
+            )
+
     # Region inference — add SA (and later, other jurisdictions) when the
     # risk content clearly implicates them but the LLM classifier missed
     # the tag. Deterministic, rule-based; logs triggers for governance.
@@ -109,6 +138,11 @@ def persist_orchestrator_result(
             "impact_assessment": impact_assessment,
             "recommended_actions": recommended_actions or [],
             "urgency": urgency,
+            **(
+                {"category_override": _category_override_applied}
+                if _category_override_applied
+                else {}
+            ),
         },
     )
 
