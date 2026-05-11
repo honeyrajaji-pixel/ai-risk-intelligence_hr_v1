@@ -1,6 +1,6 @@
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, ForeignKey, JSON, String, Text
+from sqlalchemy import Boolean, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -15,6 +15,9 @@ class Domain(Base, TimestampMixin):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     config_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    is_vertical: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    default_t1_codes_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    display_order: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
 
     variables = relationship("DomainMicroVariable", back_populates="domain", lazy="selectin")
 
