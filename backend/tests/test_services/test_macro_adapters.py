@@ -115,3 +115,41 @@ async def test_sarb_adapter_reads_csv(tmp_path, monkeypatch):
     assert len(points) == 3
     assert points[2].value == 8.50
     assert points[0].source_type == "sarb"
+
+
+from app.services.macro.adapters import SyntheticAnchoredAdapter
+
+
+@pytest.mark.asyncio
+async def test_synthetic_anchored_returns_empty_for_unknown_target():
+    async def stub(code, s, e):
+        return []
+    adapter = SyntheticAnchoredAdapter(anchor_provider=stub)
+    result = await adapter.fetch("unknown_kri", date(2024, 1, 1), date(2024, 12, 31))
+    assert result == []
+
+
+@pytest.mark.asyncio
+async def test_synthetic_anchored_scales_to_baseline():
+    """Anchor moves ±20%; synthetic should track within noise band."""
+    anchor_points = [
+        SeriesPoint(date(2024, 1, 31), 100.0, "ncr", "d", "u"),
+        SeriesPoint(date(2024, 2, 29), 110.0, "ncr", "d", "u"),
+        SeriesPoint(date(2024, 3, 31), 120.0, "ncr", "d", "u"),
+    ]
+
+    async def stub(code, s, e):
+        return anchor_points
+
+    adapter = SyntheticAnchoredAdapter(anchor_provider=stub, seed=42)
+    out = await adapter.fetch(
+        "mortgage_npl_ratio", date(2024, 1, 1), date(2024, 12, 31)
+    )
+    assert len(out) == 3
+    # Most recent anchor (120) maps to baseline (3.8) — within noise tolerance
+    assert 3.0 < out[-1].value < 4.6
+    # Earlier anchor (100) → ~3.8 * (100/120) = ~3.17 — also within tolerance
+    assert 2.5 < out[0].value < 3.9
+    assert out[0].source_type == "synthetic_anchored"
+    assert out[0].anchor_code == "ncr_consumer_credit_health"
+    assert "v1" in out[0].source_doc
