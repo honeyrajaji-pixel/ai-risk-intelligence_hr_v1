@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import api from "@/lib/api";
+import { useContextStore } from "@/stores/useContextStore";
 
 export interface MacroVariable {
   code: string;
@@ -242,14 +243,14 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
   fetchCatalogue: async (vertical?: string) => {
     set({ loading: true, error: null });
     try {
-      const variableUrl = vertical
-        ? `/macro/variables?vertical=${vertical}`
-        : "/macro/variables";
+      // Thread `vertical` through every endpoint that has vertical-aware
+      // filtering. /macro/links is universal (macro→macro) so stays unfiltered.
+      const q = vertical ? `?vertical=${vertical}` : "";
       const [vars, links, microLinks, micros, scenarios] = await Promise.all([
-        api.get<MacroVariable[]>(variableUrl),
+        api.get<MacroVariable[]>(`/macro/variables${q}`),
         api.get<MacroLink[]>("/macro/links"),
-        api.get<MacroMicroLink[]>("/macro/micro-links"),
-        api.get<InsuranceMicroVariable[]>("/insurance/micro-variables"),
+        api.get<MacroMicroLink[]>(`/macro/micro-links${q}`),
+        api.get<InsuranceMicroVariable[]>(`/insurance/micro-variables${q}`),
         api.get<ShockScenario[]>("/shock/scenarios"),
       ]);
       set({
@@ -306,9 +307,15 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
     }
     set({ running: true, error: null, sankey: null });
     try {
+      // Pull the active vertical from useContextStore so the simulator
+      // runs against the right Domain's micros (retail_banking returns
+      // retail KRIs; insurance returns insurance KRIs). Mirrored from
+      // selectedDomain so it remains coherent across all controls.
+      const activeVertical =
+        useContextStore.getState().selectedVertical || "insurance";
       const body: Record<string, unknown> = {
         horizon_months: horizonMonths,
-        domain_slug: "insurance",
+        domain_slug: activeVertical,
         generate_narrative: true,
         shocks: Object.fromEntries(
           Object.entries(shocks).map(([code, dp]) => [code, { delta_pct: dp }])

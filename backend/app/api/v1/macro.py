@@ -267,14 +267,43 @@ async def list_macro_links(db: AsyncSession = Depends(get_db)):
 
 
 @macro_router.get("/micro-links", response_model=list[MacroMicroLinkOut])
-async def list_macro_micro_links(db: AsyncSession = Depends(get_db)):
-    """Macro→Insurance-micro elasticity edges with full provenance.
+async def list_macro_micro_links(
+    vertical: str | None = Query(None, description="Filter edges to a specific vertical's micros"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Macro→Domain-micro elasticity edges with full provenance.
 
     Powers SD2.2 — Methodology — Macro to Micro Elasticity Matrix on the
     Macro Shock page. Same shape as /macro/links but the target is a domain
     micro-variable (slug + name + business line) rather than another macro.
+
+    When `vertical` is provided, only edges whose target micro belongs to that
+    Domain (slug match) are returned. Without vertical, returns all edges.
     """
-    rows = (await db.execute(select(MacroMicroLink))).scalars().all()
+    target_micro_ids: set | None = None
+    if vertical:
+        vrow = (
+            await db.execute(select(Domain).where(Domain.slug == vertical))
+        ).scalar_one_or_none()
+        if vrow is not None:
+            target_micro_ids = set(
+                (
+                    await db.execute(
+                        select(DomainMicroVariable.id).where(
+                            DomainMicroVariable.domain_id == vrow.id
+                        )
+                    )
+                ).scalars().all()
+            )
+        else:
+            target_micro_ids = set()
+
+    all_rows = (await db.execute(select(MacroMicroLink))).scalars().all()
+    rows = (
+        [l for l in all_rows if l.micro_id in target_micro_ids]
+        if target_micro_ids is not None
+        else all_rows
+    )
     macro_ids = {l.macro_id for l in rows}
     micro_ids = {l.micro_id for l in rows}
     macros = (
@@ -311,9 +340,20 @@ async def list_macro_micro_links(db: AsyncSession = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 @insurance_router.get("/micro-variables", response_model=list[MicroVarOut])
-async def list_insurance_micros(db: AsyncSession = Depends(get_db)):
+async def list_insurance_micros(
+    vertical: str | None = Query(None, description="Override the default 'insurance' domain — pass any Domain.slug"),
+    db: AsyncSession = Depends(get_db),
+):
+    """List a domain's micro variables with baselines + KRI thresholds.
+
+    The endpoint path retains the legacy '/insurance' prefix for backwards
+    compatibility, but the underlying query is now vertical-aware. Pass
+    ?vertical=retail_banking to load retail micros instead. Without the
+    query param, defaults to insurance (existing behaviour).
+    """
+    domain_slug = vertical or "insurance"
     domain = (
-        await db.execute(select(Domain).where(Domain.slug == "insurance"))
+        await db.execute(select(Domain).where(Domain.slug == domain_slug))
     ).scalar_one_or_none()
     if domain is None:
         return []
@@ -345,9 +385,15 @@ async def list_insurance_micros(db: AsyncSession = Depends(get_db)):
     for m in micros:
         b = baselines.get(m.id)
         k = kris.get(m.slug)
+        # KRI fields: prefer KRIThreshold (canonical for insurance) but fall
+        # back to baseline.kri_* (used by the Phase 5 retail seeder which
+        # populates KRI directly on the baseline rather than a separate row).
+        kri_green = (k.green_max if k else None) or (getattr(b, "kri_green_max", None) if b else None)
+        kri_amber = (k.amber_max if k else None) or (getattr(b, "kri_amber_max", None) if b else None)
+        kri_direction = (k.direction if k else None) or (getattr(b, "kri_direction", None) if b else None)
         status_now = (
-            evaluate_kri_status(b.value, k.green_max, k.amber_max, k.direction)
-            if (b is not None and k is not None)
+            evaluate_kri_status(b.value, kri_green, kri_amber, kri_direction)
+            if (b is not None and kri_green is not None and kri_amber is not None and kri_direction is not None)
             else None
         )
         out.append(
@@ -363,9 +409,9 @@ async def list_insurance_micros(db: AsyncSession = Depends(get_db)):
                 source_url=b.source_url if b else None,
                 source_page=b.source_page if b else None,
                 source_type=b.source_type if b else None,
-                kri_green_max=k.green_max if k else None,
-                kri_amber_max=k.amber_max if k else None,
-                kri_direction=k.direction if k else None,
+                kri_green_max=kri_green,
+                kri_amber_max=kri_amber,
+                kri_direction=kri_direction,
                 kri_status_now=status_now,
             )
         )
