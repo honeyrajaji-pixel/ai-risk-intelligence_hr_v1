@@ -9,48 +9,144 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, func, desc, cast, String
 
 from app.models.risk import RiskItem
-from app.models.alert import Alert
+from app.models.alert import Alert, AlertStatus
 from app.models.intelligence_brief import IntelligenceBrief
 from app.services.region_filter import apply_region_filter
+from app.services.macro.implications import (
+    cluster_is_sa_relevant,
+    generate_implications,
+)
 
 logger = structlog.get_logger()
 
 
-def generate_intelligence_brief(db: Session, region: str | None = None) -> dict:
+def _enrich_clusters_with_implications(
+    clusters: list[dict],
+    risks: list[RiskItem],
+) -> None:
+    """Attach Prism macro implications to SA-relevant clusters (in-place).
+
+    Non-SA clusters are skipped; the field is simply absent. Enrichment runs
+    synchronously — cheap for rule hits, a few LLM calls for fallbacks. The
+    whole brief generation is already an offline job, so the extra latency is
+    acceptable and the result is cached inside clusters_json.
+    """
+    if not clusters:
+        return
+    risk_by_id = {str(r.id): r for r in risks}
+    for cluster in clusters:
+        if not cluster_is_sa_relevant(cluster):
+            continue
+        constituent = [
+            risk_by_id[rid] for rid in cluster.get("risk_ids", []) if rid in risk_by_id
+        ]
+        try:
+            implications = generate_implications(cluster, constituent_risks=constituent)
+        except Exception as exc:
+            # Never let implications failures break brief generation.
+            logger.error(
+                "cluster_implications_enrichment_failed",
+                cluster_title=cluster.get("title"),
+                error=str(exc),
+            )
+            continue
+        if implications:
+            cluster["macro_implications"] = {
+                "region": "south_africa",
+                "drivers": implications,
+            }
+
+
+def generate_intelligence_brief(db: Session, region: str | None = None, domain: str | None = None, days: int = 7) -> dict:
     """Generate an intelligence brief with clustering, trends, and narrative."""
     now = datetime.now(timezone.utc)
-    week_ago = now - timedelta(days=7)
+    week_ago = now - timedelta(days=days)
 
     # 1. Get recent risks (last 7 days)
     query = (
         select(RiskItem)
-        .where(RiskItem.created_at >= week_ago)
+        .where(func.coalesce(RiskItem.published_at, RiskItem.created_at) >= week_ago)
         .order_by(desc(RiskItem.severity))
     )
     if region:
         query = apply_region_filter(query, RiskItem, region)
     risks = db.execute(query).scalars().all()
 
-    # 2. Get alert counts for urgency context
-    alert_count = db.execute(
+    # 2. Unacknowledged critical alerts in the window — scoped to region.
+    #    We join to risk_items so the region filter on regions_json applies;
+    #    status = NEW ensures we only surface alerts that genuinely need
+    #    attention (acknowledged/resolved/escalated ones have already been
+    #    handled by the risk team and shouldn't inflate the narrative).
+    alert_query = (
         select(func.count(Alert.id))
+        .join(RiskItem, Alert.risk_item_id == RiskItem.id)
         .where(Alert.created_at >= week_ago)
         .where(Alert.level == "critical")
-    ).scalar() or 0
+        .where(Alert.status == AlertStatus.NEW)
+    )
+    if region:
+        alert_query = apply_region_filter(alert_query, RiskItem, region)
+    alert_count = db.execute(alert_query).scalar() or 0
 
     # 3. Cluster risks (tighter algorithm)
     clusters = _cluster_risks(risks)
 
+    # 3b. Prism — attach macro driver implications to SA-relevant clusters.
+    #     Re-computed on every brief regeneration so implications stay fresh
+    #     with the cluster content.
+    _enrich_clusters_with_implications(clusters, risks)
+
     # 4. Compute trends
-    trends = _compute_trends(db, region=region)
+    trends = _compute_trends(db, region=region, days=days)
 
     # 5. Generate narrative (story-driven)
-    narrative = _generate_narrative(risks, clusters, trends, region, alert_count)
+    narrative = _generate_narrative(risks, clusters, trends, region, alert_count, days)
 
     # 6. Generate action items
-    actions = _generate_actions(clusters, trends, alert_count)
+    actions = _generate_actions(clusters, trends, alert_count, days)
 
-    # 7. Upsert to table
+    # 7. Domain variable impact summary (when domain is selected)
+    domain_variable_summary = []
+    if domain:
+        mag_priority = {"high": 3, "medium": 2, "low": 1}
+        variable_map = {}  # slug -> {count, magnitudes, directions, reasonings}
+        for risk in risks:
+            impacts = (risk.domain_impacts_json or {}).get(domain, [])
+            for impact in impacts:
+                slug = impact.get("variable", "")
+                if not slug:
+                    continue
+                if slug not in variable_map:
+                    variable_map[slug] = {
+                        "variable": slug,
+                        "name": slug.replace("_", " ").title(),
+                        "signal_count": 0,
+                        "magnitudes": [],
+                        "directions": [],
+                        "reasonings": [],
+                    }
+                v = variable_map[slug]
+                v["signal_count"] += 1
+                v["magnitudes"].append(impact.get("magnitude", "low"))
+                v["directions"].append(impact.get("direction", "stable"))
+                v["reasonings"].append(impact.get("reasoning", ""))
+
+        # Compute dominant direction and magnitude per variable
+        for slug, v in variable_map.items():
+            v["dominant_magnitude"] = max(v["magnitudes"], key=lambda m: mag_priority.get(m, 0))
+            dir_counts = Counter(v["directions"])
+            v["dominant_direction"] = dir_counts.most_common(1)[0][0] if dir_counts else "stable"
+            unique_reasons = list(dict.fromkeys(r for r in v["reasonings"] if r))[:2]
+            v["summary"] = " ".join(unique_reasons) if unique_reasons else ""
+            del v["magnitudes"], v["directions"], v["reasonings"]
+
+        domain_variable_summary = sorted(
+            variable_map.values(),
+            key=lambda v: (mag_priority.get(v["dominant_magnitude"], 0), v["signal_count"]),
+            reverse=True,
+        )
+
+    # 8. Upsert to table
     today = now.date()
     brief_date = datetime.combine(today, datetime.min.time()).replace(tzinfo=timezone.utc)
 
@@ -93,6 +189,7 @@ def generate_intelligence_brief(db: Session, region: str | None = None) -> dict:
         "cluster_count": len(clusters),
         "trend_categories": len(trends),
         "action_count": len(actions),
+        "domain_variable_summary": domain_variable_summary,
     }
 
 
@@ -215,7 +312,15 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
 
         # Build a short impact summary
         top_entities = sorted(all_entities, key=lambda e: e.lower())[:5]
-        top_regions = sorted(all_regions)[:3]
+        # Display list: top-3 regions, but bias toward regions that matter most
+        # to matchers/governance (e.g. "South Africa" on a SA brief). Without
+        # this, alphabetical top-3 can drop SA if the cluster also spans
+        # "Africa"/"EU"/"Emerging Markets"/"Global"/"India" — causing the
+        # Prism framework matcher to silently skip the cluster.
+        PRIORITY_REGIONS = {"South Africa"}
+        prioritised = [r for r in sorted(all_regions) if r in PRIORITY_REGIONS]
+        remaining = [r for r in sorted(all_regions) if r not in PRIORITY_REGIONS]
+        top_regions = (prioritised + remaining)[:3]
         impact = f"Affects {', '.join(top_entities[:3])}"
         if top_regions and top_regions != ["Global"]:
             impact += f" in {', '.join(top_regions[:2])}"
@@ -230,6 +335,10 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
             "risk_ids": [str(r.id) for r in cluster_risks],
             "entities": list(top_entities),
             "regions": list(top_regions),
+            # Full region set — used by the Prism framework matcher and any
+            # governance drilldown that needs to know every jurisdiction
+            # represented, not just the first three alphabetically.
+            "all_regions": sorted(all_regions),
             "impact": impact,
             "first_seen": str(earliest) if earliest else None,
             "latest": str(latest) if latest else None,
@@ -242,16 +351,17 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
 
 # ── Trends ────────────────────────────────────────────────────────
 
-def _compute_trends(db: Session, region: str | None = None) -> dict:
-    """Compare this week's category counts vs last week's."""
+def _compute_trends(db: Session, region: str | None = None, days: int = 7) -> dict:
+    """Compare this period's category counts vs the previous period."""
     now = datetime.now(timezone.utc)
-    this_week_start = now - timedelta(days=7)
-    last_week_start = now - timedelta(days=14)
+    this_week_start = now - timedelta(days=days)
+    last_week_start = now - timedelta(days=days * 2)
 
     def count_by_category(start: datetime, end: datetime) -> dict[str, int]:
+        effective_date = func.coalesce(RiskItem.published_at, RiskItem.created_at)
         query = (
             select(RiskItem.category, func.count(RiskItem.id))
-            .where(RiskItem.created_at >= start, RiskItem.created_at < end)
+            .where(effective_date >= start, effective_date < end)
             .group_by(RiskItem.category)
         )
         if region:
@@ -291,13 +401,15 @@ def _generate_narrative(
     trends: dict,
     region: str | None,
     alert_count: int,
+    days: int = 7,
 ) -> str:
     """Generate a story-driven narrative, not just stats."""
     region_label = f" ({region})" if region else ""
     total = len(risks)
+    period = f"past {days} days" if days != 1 else "past 24 hours"
 
     if total == 0:
-        return f"No significant risks detected in the past 7 days{region_label}. All monitored categories are stable."
+        return f"No significant risks detected in the {period}{region_label}. All monitored categories are stable."
 
     # Category breakdown
     cat_counts: dict[str, int] = {}
@@ -323,10 +435,10 @@ def _generate_narrative(
     # Opening: overall picture
     parts.append(
         f"**Weekly Risk Intelligence Brief{region_label}**\n\n"
-        f"Over the past 7 days, the platform identified **{total} risks** across "
+        f"Over the {period}, the platform identified **{total} risks** across "
         f"**{len(clusters)} threat clusters**. Average severity stands at **{avg_sev}/10** "
         f"with **{critical_count} critical-severity items** requiring immediate attention"
-        f"{f' and **{alert_count} critical alerts** generated' if alert_count > 0 else ''}."
+        f"{f', and **{alert_count} unacknowledged critical alerts** open in the queue' if alert_count > 0 else ''}."
     )
 
     # Key concern: top cluster
@@ -365,8 +477,10 @@ def _generate_actions(
     clusters: list[dict],
     trends: dict,
     alert_count: int,
+    days: int = 7,
 ) -> list[dict]:
     """Generate prioritised, specific action items."""
+    period = f"past {days} days" if days != 1 else "past 24 hours"
     actions: list[dict] = []
 
     # Action 1-3: From top clusters
@@ -434,7 +548,7 @@ def _generate_actions(
         actions.append({
             "urgency": "REVIEW" if alert_count < 5 else "URGENT",
             "text": (
-                f"Triage {alert_count} critical alert(s) from the past 7 days. "
+                f"Triage {alert_count} critical alert(s) from the {period}. "
                 f"Ensure all are acknowledged and assigned for investigation."
             ),
             "category": "alerts",

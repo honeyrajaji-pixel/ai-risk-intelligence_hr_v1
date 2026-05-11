@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select, func, cast, String
+from sqlalchemy import select, func as sqlfunc, cast, String
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -9,6 +9,9 @@ from app.models.alert import Alert
 from app.models.risk import RiskItem, RiskCategory, RiskSubcategory
 
 router = APIRouter()
+
+# Alias for backward compat with subcategories/trending/search endpoints
+func = sqlfunc
 
 
 def _serialize_risk(risk: RiskItem, *, detail: bool = False) -> dict:
@@ -34,6 +37,8 @@ def _serialize_risk(risk: RiskItem, *, detail: bool = False) -> dict:
         "alert_level": risk.alert_level,
         "agent_used": risk.agent_used,
         "created_at": str(risk.created_at) if risk.created_at else None,
+        "published_at": str(risk.published_at) if risk.published_at else None,
+        "regulations_json": risk.regulations_json,
     }
 
     if risk.raw_signal:
@@ -50,6 +55,13 @@ def _serialize_risk(risk: RiskItem, *, detail: bool = False) -> dict:
     else:
         item["source_signal"] = None
 
+    # Domain scores for list view (lightweight)
+    item["domain_scores_json"] = risk.domain_scores_json
+
+    if detail:
+        item["domain_scores"] = risk.domain_scores_json
+        item["domain_impacts"] = risk.domain_impacts_json
+
     return item
 
 
@@ -63,25 +75,33 @@ async def list_risks(
     ids: str | None = Query(None, description="Comma-separated risk IDs to filter by"),
     days: int | None = Query(None, ge=1, le=365, description="Only show risks from the last N days"),
     sort: str = Query("recent", description="Sort order: recent, severity, relevance"),
+    date_mode: str = Query("published", pattern="^(published|ingested)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ):
     from datetime import datetime, timedelta, timezone
 
+    # Determine date column based on date_mode
+    effective_date = (
+        sqlfunc.coalesce(RiskItem.published_at, RiskItem.created_at)
+        if date_mode == "published"
+        else RiskItem.created_at
+    )
+
     # Sort order
     if sort == "severity":
-        query = select(RiskItem).order_by(RiskItem.severity.desc(), RiskItem.created_at.desc())
+        query = select(RiskItem).order_by(RiskItem.severity.desc(), effective_date.desc())
     elif sort == "relevance":
         # Relevance = recent + high severity (weighted score)
-        query = select(RiskItem).order_by(RiskItem.severity.desc(), RiskItem.created_at.desc())
+        query = select(RiskItem).order_by(RiskItem.severity.desc(), effective_date.desc())
     else:
-        query = select(RiskItem).order_by(RiskItem.created_at.desc())
+        query = select(RiskItem).order_by(effective_date.desc())
 
     # Time filter
     if days is not None:
         cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-        query = query.where(RiskItem.created_at >= cutoff)
+        query = query.where(effective_date >= cutoff)
 
     # Filter by specific IDs (used by cluster "View Risks" links)
     if ids is not None:
@@ -99,7 +119,7 @@ async def list_risks(
         query = apply_region_filter(query, RiskItem, region)
     query = query.where(RiskItem.severity >= severity_min, RiskItem.severity <= severity_max)
 
-    count_query = select(func.count()).select_from(query.subquery())
+    count_query = select(sqlfunc.count()).select_from(query.subquery())
     total = (await db.execute(count_query)).scalar()
 
     query = query.offset((page - 1) * page_size).limit(page_size)
@@ -111,6 +131,7 @@ async def list_risks(
         "total": total,
         "page": page,
         "page_size": page_size,
+        "date_mode": date_mode,
     }
 
 

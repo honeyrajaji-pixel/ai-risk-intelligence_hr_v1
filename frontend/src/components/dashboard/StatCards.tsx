@@ -24,7 +24,7 @@ export default function StatCards({ summary }: StatCardsProps) {
       sub: `${summary?.signals_today ?? 0} today`,
       color: "text-blue-500 dark:text-blue-400",
       bg: "bg-blue-100 dark:bg-blue-500/10",
-      href: "/signals",
+      href: "/feeds",
     },
     {
       label: "Risk Items",

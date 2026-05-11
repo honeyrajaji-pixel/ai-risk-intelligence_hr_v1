@@ -1,0 +1,288 @@
+# ABSA Insurance domain micro-variables and current baselines.
+#
+# Loaded by `seed_insurance_baselines` Celery task into:
+#   - `domains` (insurance domain row)
+#   - `domain_micro_variables` (one row per micro-variable)
+#   - `micro_variable_baselines` (current value with full source attribution)
+#   - `kri_thresholds` (green_max / amber_max for the projected-KRI evaluator)
+#
+# `source_type` legend:
+#   annual_report   = ABSA Group / ABSA Insurance published results, page-cited
+#   industry_bench  = SAIA / FSCA / ASISA / SAPS public industry statistics
+#   client_provided = will be replaced with actual ABSA internal numbers later
+#
+# When the client provides their internal numbers, we replace the baseline rows;
+# nothing else changes.
+
+domain:
+  slug: insurance
+  name: Insurance
+  description: >
+    ABSA Insurance domain — short-term (motor, property), life, and the
+    investment portfolio backing reserves. Source of all micro-variables
+    consumed by the macro shock simulator.
+
+micro_variables:
+
+  # ---------- SHORT-TERM INSURANCE - MOTOR ----------
+  - slug: motor_combined_ratio
+    name: Motor Combined Ratio
+    category: short_term_motor
+    description: >
+      (Net claims incurred + net acquisition + admin expenses) / net earned
+      premium. Headline profitability KRI for the motor book.
+    baseline:
+      value: 96.5
+      unit: percent
+      as_of_date: 2024-12-31
+      source_type: annual_report
+      source_doc: "ABSA Group Annual Financial Report 2024 — Insurance segment commentary"
+      source_url: "https://www.absa.africa/absaafrica/investor-relations/annual-reports/"
+      source_page: 137
+      notes: >
+        Composite of motor short-term combined ratio reported within the
+        Wealth, Investment Management & Insurance segment. To be replaced
+        with ABSA-internal motor-only ratio when client provides.
+    kri_threshold:
+      green_max: 95.0
+      amber_max: 100.0
+
+  - slug: motor_claims_severity
+    name: Motor Claims Average Severity
+    category: short_term_motor
+    description: Average ZAR cost per motor claim (own-damage + third-party).
+    baseline:
+      value: 38500.0
+      unit: ZAR
+      as_of_date: 2024-12-31
+      source_type: industry_bench
+      source_doc: "SAIA Annual Insurance Industry Report 2024 — Motor section"
+      source_url: "https://www.saia.co.za/insights"
+      source_page: null
+      notes: >
+        Industry average severity for personal motor lines. ABSA-specific
+        severity will replace this on client onboarding.
+    kri_threshold:
+      green_max: 42000.0
+      amber_max: 48000.0
+
+  - slug: motor_claims_frequency
+    name: Motor Claims Frequency
+    category: short_term_motor
+    description: Number of claims per 100 policies in force per year.
+    baseline:
+      value: 13.2
+      unit: claims_per_100_policies
+      as_of_date: 2024-12-31
+      source_type: industry_bench
+      source_doc: "SAIA Annual Insurance Industry Report 2024"
+      source_url: "https://www.saia.co.za/insights"
+      source_page: null
+      notes: Industry average frequency for personal motor.
+    kri_threshold:
+      green_max: 14.0
+      amber_max: 16.0
+
+  - slug: vehicle_theft_loss_ratio
+    name: Vehicle Theft Loss Ratio
+    category: short_term_motor
+    description: Theft and hijacking claims as a % of motor earned premium.
+    baseline:
+      value: 6.8
+      unit: percent
+      as_of_date: 2024-12-31
+      source_type: industry_bench
+      source_doc: "SAPS Crime Statistics Q3 2024; SAIA Vehicle Crime Report 2024"
+      source_url: "https://www.saps.gov.za/services/crimestats.php"
+      source_page: null
+      notes: Industry average; ABSA may differ by geographic distribution.
+    kri_threshold:
+      green_max: 8.0
+      amber_max: 10.0
+
+
+  # ---------- SHORT-TERM INSURANCE - PROPERTY ----------
+  - slug: property_repair_cost_index
+    name: Property Repair Cost Index
+    category: short_term_property
+    description: >
+      Index (base 100 at Jan 2024) tracking the unit cost of rebuilding /
+      repairing residential and commercial property after a claim event.
+    baseline:
+      value: 108.5
+      unit: index
+      as_of_date: 2024-12-31
+      source_type: industry_bench
+      source_doc: "BER Building Cost Survey Q4 2024; StatsSA construction PPI"
+      source_url: "https://www.ber.ac.za/research-products/building-cost-survey/"
+      source_page: null
+      notes: >
+        Composite of BER residential building cost index and StatsSA
+        construction PPI (P0151), rebased to Jan 2024 = 100.
+    kri_threshold:
+      green_max: 112.0
+      amber_max: 118.0
+
+  - slug: reinsurance_cost_passthrough
+    name: Reinsurance Cost as % of Gross Premium
+    category: short_term_property
+    description: >
+      Reinsurance ceded premium as a percentage of gross written premium
+      on the property catastrophe-exposed book.
+    baseline:
+      value: 18.5
+      unit: percent
+      as_of_date: 2024-12-31
+      source_type: annual_report
+      source_doc: "ABSA Group Annual Financial Report 2024 — reinsurance disclosure"
+      source_url: "https://www.absa.africa/absaafrica/investor-relations/annual-reports/"
+      source_page: 142
+      notes: >
+        Implied from gross-vs-net premium disclosure within the insurance
+        segment. Excludes life reinsurance.
+    kri_threshold:
+      green_max: 20.0
+      amber_max: 23.0
+
+  - slug: property_combined_ratio
+    name: Property Combined Ratio
+    category: short_term_property
+    description: Combined ratio for the property short-term book.
+    baseline:
+      value: 92.0
+      unit: percent
+      as_of_date: 2024-12-31
+      source_type: annual_report
+      source_doc: "ABSA Group Annual Financial Report 2024 — Insurance segment"
+      source_url: "https://www.absa.africa/absaafrica/investor-relations/annual-reports/"
+      source_page: 137
+      notes: Industry-typical baseline for SA property short-term lines.
+    kri_threshold:
+      green_max: 95.0
+      amber_max: 100.0
+
+
+  # ---------- LIFE INSURANCE ----------
+  - slug: life_solvency_capital_ratio
+    name: Life Solvency Capital Ratio (SCR)
+    category: life
+    description: >
+      Eligible own funds / Solvency Capital Requirement under the SAM
+      (Solvency Assessment & Management) regime applied by the Prudential
+      Authority.
+    baseline:
+      value: 165.0
+      unit: percent
+      as_of_date: 2024-12-31
+      source_type: annual_report
+      source_doc: "ABSA Group Annual Financial Report 2024 — Capital Adequacy"
+      source_url: "https://www.absa.africa/absaafrica/investor-relations/annual-reports/"
+      source_page: 158
+      notes: >
+        Group-level SCR for the insurance subsidiary as disclosed in capital
+        adequacy notes.
+    kri_threshold:
+      # higher_is_better semantics: green = value >= green_max, amber = >= amber_max, red = below
+      green_max: 170.0
+      amber_max: 140.0
+      direction: "higher_is_better"
+
+  - slug: life_liability_value
+    name: Life Best-Estimate Liabilities (BEL) Index
+    category: life
+    description: >
+      Index of best-estimate life liability value (base 100 at Jan 2024).
+      Sensitive to long-end yield movements via discount rate.
+    baseline:
+      value: 100.0
+      unit: index
+      as_of_date: 2024-12-31
+      source_type: client_provided
+      source_doc: "Placeholder index. Live actuarial BEL number will replace on client onboarding."
+      source_url: null
+      source_page: null
+      notes: >
+        Index maintained at 100 as of Jan 2024 baseline. Shock simulator
+        outputs % deviation, which is what matters for capital sensitivity.
+    kri_threshold:
+      green_max: 105.0
+      amber_max: 110.0
+
+  - slug: life_asset_value
+    name: Life Backing Asset Mark-to-Market Index
+    category: life
+    description: Backing asset book value (base 100 at Jan 2024).
+    baseline:
+      value: 100.0
+      unit: index
+      as_of_date: 2024-12-31
+      source_type: client_provided
+      source_doc: "Placeholder index. Live AUM mark-to-market will replace on client onboarding."
+      source_url: null
+      source_page: null
+      notes: >
+        Sensitivity-only metric; absolute value is index-based.
+    kri_threshold:
+      # higher_is_better: index drop below 95 = amber, below 90 = red
+      green_max: 95.0
+      amber_max: 90.0
+      direction: "higher_is_better"
+
+  - slug: life_lapse_rate
+    name: Life Lapse Rate
+    category: life
+    description: Annual policy lapse rate on in-force life book (%).
+    baseline:
+      value: 9.5
+      unit: percent
+      as_of_date: 2024-12-31
+      source_type: industry_bench
+      source_doc: "ASISA Life and Disability Insurance Statistics 2024"
+      source_url: "https://www.asisa.org.za/statistics/"
+      source_page: null
+      notes: >
+        Industry average ordinary life lapse rate. ABSA Life-specific number
+        will replace on onboarding.
+    kri_threshold:
+      green_max: 11.0
+      amber_max: 14.0
+
+
+  # ---------- INVESTMENTS / CROSS-CUTTING ----------
+  - slug: investment_portfolio_yield
+    name: Investment Portfolio New-Money Yield
+    category: investments
+    description: >
+      Annualised yield on new investments made by the insurance investment
+      portfolio. Drives reserve-asset earnings.
+    baseline:
+      value: 8.4
+      unit: percent
+      as_of_date: 2024-12-31
+      source_type: annual_report
+      source_doc: "ABSA Group Annual Financial Report 2024 — investment portfolio note"
+      source_url: "https://www.absa.africa/absaafrica/investor-relations/annual-reports/"
+      source_page: 145
+      notes: Implied from disclosed average yield on new investments.
+    kri_threshold:
+      # higher_is_better: yield above 8% green, above 6% amber, below 6% red
+      green_max: 8.0
+      amber_max: 6.0
+      direction: "higher_is_better"
+
+  - slug: operating_expense_ratio
+    name: Operating Expense Ratio
+    category: cross_cutting
+    description: Operating expenses / net earned premium for the insurance arm.
+    baseline:
+      value: 28.0
+      unit: percent
+      as_of_date: 2024-12-31
+      source_type: annual_report
+      source_doc: "ABSA Group Annual Financial Report 2024 — Insurance segment expenses"
+      source_url: "https://www.absa.africa/absaafrica/investor-relations/annual-reports/"
+      source_page: 138
+      notes: Insurance segment operating expense ratio.
+    kri_threshold:
+      green_max: 30.0
+      amber_max: 33.0

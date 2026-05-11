@@ -1,0 +1,292 @@
+# ─────────────────────────────────────────────────────────────────────
+# Risk Nexus — pipeline topology (hand-authored, canonical).
+#
+# This file is the source of truth the Model Governance page renders.
+# A pytest drift-check verifies every code_ref resolves; CI catches
+# documentation/reality mismatch.
+#
+# Conventions:
+#   id            stable slug, referenced in edges
+#   label         short display name
+#   kind          "task" | "agent" | "service" | "model" | "store"
+#   code_ref      dotted Python path (module.function or module.Class)
+#                 MUST resolve via importlib at test time.
+#   owner         accountable team / committee
+#   sla           plain-English service-level target
+#   failure_mode  what happens on this node failing (human-readable)
+#   human_review  whether this step requires human-in-the-loop approval
+#   review_date   last governance-committee sign-off on this node (YYYY-MM-DD)
+#   model         LLM / tool used (for agent nodes)
+#   prompt_file   source file containing the prompt (for agent nodes)
+#   policies      slugs from internal_policies.yaml enforced here
+#   regs          codes from regulations enforced here
+# ─────────────────────────────────────────────────────────────────────
+
+version: "2026-04-20"
+last_review: "2026-04-20"
+review_committee: "Model Risk Management"
+
+nodes:
+  # ── Ingestion ──────────────────────────────────────────────────
+  - id: rss_ingest
+    label: "RSS Ingestion"
+    kind: task
+    code_ref: "app.workers.tasks.ingest_rss.ingest_all_rss_feeds"
+    owner: "Data Ops"
+    sla: "30-min cadence; ≥95% successful fetches per day"
+    failure_mode: "Dropped fetch is retried next tick; circuit-breaks after 3 consecutive failures per feed."
+    human_review: false
+    review_date: "2026-04-01"
+    policies: [data_governance_standard]
+    regs: []
+
+  - id: newsapi_ingest
+    label: "NewsAPI Ingestion"
+    kind: task
+    code_ref: "app.workers.tasks.ingest_newsapi.ingest_newsapi"
+    owner: "Data Ops"
+    sla: "Hourly cadence; hard quota monitoring on external API."
+    failure_mode: "Quota-exceeded error pauses ingestion for remaining window."
+    human_review: false
+    review_date: "2026-04-01"
+    policies: [data_governance_standard]
+    regs: []
+
+  - id: manual_upload
+    label: "Manual Upload"
+    kind: service
+    code_ref: "app.ingestion.csv_parser.parse_csv_to_signals"
+    owner: "Risk Analyst (user)"
+    sla: "Synchronous — returns validation result within 5s."
+    failure_mode: "Invalid rows rejected with per-row error log."
+    human_review: true
+    review_date: "2026-03-15"
+    policies: [data_governance_standard]
+    regs: [POPIA_S19]
+
+  # ── Deduplication ──────────────────────────────────────────────
+  - id: dedup_ingest
+    label: "Ingestion Dedup"
+    kind: service
+    code_ref: "app.ingestion.deduplicator.signal_exists"
+    owner: "Data Ops"
+    sla: "SHA-256 + semantic (Qdrant cosine ≥0.92)."
+    failure_mode: "Vector-store outage silently degrades to hash-only."
+    human_review: false
+    review_date: "2026-04-01"
+    policies: [data_governance_standard]
+    regs: []
+
+  - id: dedup_risks
+    label: "Risk-Item Dedup"
+    kind: task
+    code_ref: "app.workers.tasks.dedupe_risks.cleanup_duplicate_risks"
+    owner: "Data Ops"
+    sla: "Daily at 01:00 UTC; idempotent."
+    failure_mode: "Logged, alerted via Celery beat; DB UNIQUE constraint remains hard backstop."
+    human_review: false
+    review_date: "2026-04-20"
+    policies: [data_governance_standard]
+    regs: []
+
+  # ── Classification & scoring (the agent graph) ────────────────
+  - id: classify_signal
+    label: "Classifier (orchestrator)"
+    kind: agent
+    code_ref: "app.agents.orchestrator.classify_signal"
+    owner: "Risk Modeling"
+    model: "gpt-4o-mini"
+    prompt_file: "app/agents/prompts/orchestrator.py"
+    sla: "<2s median per signal"
+    failure_mode: "Defaults to category=operational with confidence=0.3."
+    human_review: false
+    review_date: "2026-04-10"
+    policies: [group_risk_appetite]
+    regs: [SARB_AI, PA_GOI3]
+
+  - id: route_specialists
+    label: "Specialist Router"
+    kind: agent
+    code_ref: "app.agents.orchestrator.route_to_agents"
+    owner: "Risk Modeling"
+    model: "gpt-4o-mini"
+    prompt_file: "app/agents/prompts/orchestrator.py"
+    sla: "<2s median per signal"
+    failure_mode: "Routes to single generalist; no cross-specialist ensemble."
+    human_review: false
+    review_date: "2026-04-10"
+    policies: [group_risk_appetite, operational_risk_framework]
+    regs: [SARB_AI]
+
+  - id: aggregate_results
+    label: "Result Aggregator"
+    kind: agent
+    code_ref: "app.agents.orchestrator.aggregate_results"
+    owner: "Risk Modeling"
+    model: "gpt-4o-mini"
+    prompt_file: "app/agents/prompts/orchestrator.py"
+    sla: "<2s median per signal"
+    failure_mode: "First specialist's output taken verbatim; no ensemble vote."
+    human_review: false
+    review_date: "2026-04-10"
+    policies: [group_risk_appetite]
+    regs: []
+
+  - id: domain_enrichment
+    label: "Domain Impact Enrichment"
+    kind: agent
+    code_ref: "app.agents.orchestrator.generate_domain_analysis"
+    owner: "Risk Modeling"
+    model: "gpt-4o"
+    prompt_file: "app/agents/prompts/internal_risk.py"
+    sla: "<4s median per signal (reasoning-grade)."
+    failure_mode: "Risk persisted without domain_impacts_json; KRI recalc ignores."
+    human_review: false
+    review_date: "2026-04-10"
+    policies: [motor_underwriting_policy, life_product_policy, investment_risk_policy]
+    regs: [SAM_PILLAR1, IFRS17_CSM]
+
+  - id: alert_decision
+    label: "Alert Decision"
+    kind: agent
+    code_ref: "app.agents.orchestrator.determine_alert"
+    owner: "Risk Modeling"
+    model: "gpt-4o-mini"
+    prompt_file: "app/agents/prompts/orchestrator.py"
+    sla: "<1s median"
+    failure_mode: "Severity-based fallback: ≥7 → critical, ≥4 → warning."
+    human_review: false
+    review_date: "2026-04-10"
+    policies: [group_risk_appetite]
+    regs: []
+
+  - id: framework_matcher
+    label: "Framework Matcher"
+    kind: service
+    code_ref: "app.services.framework_matcher.match_frameworks"
+    owner: "Compliance"
+    sla: "<50ms per risk (deterministic — no LLM)."
+    failure_mode: "Empty list returned; risk logged without framework tags."
+    human_review: false
+    review_date: "2026-04-20"
+    policies: [group_risk_appetite, operational_risk_framework]
+    regs: []
+
+  - id: persist_risk
+    label: "Persist RiskItem"
+    kind: service
+    code_ref: "app.services.signal_service.persist_orchestrator_result"
+    owner: "Data Ops"
+    sla: "Transactional; <100ms."
+    failure_mode: "Transaction rolled back; raw_signal flag not set — reprocessing safe."
+    human_review: false
+    review_date: "2026-04-20"
+    policies: [data_governance_standard]
+    regs: []
+
+  # ── Clustering & briefings ────────────────────────────────────
+  - id: cluster_risks
+    label: "Risk Clustering"
+    kind: service
+    code_ref: "app.services.briefing_service._cluster_risks"
+    owner: "Risk Modeling"
+    sla: "<500ms for 1000 risks; entity-overlap heuristic (deterministic)."
+    failure_mode: "Briefing emits without clusters; narrative still generated."
+    human_review: false
+    review_date: "2026-04-15"
+    policies: []
+    regs: []
+
+  - id: prism_implications
+    label: "Prism — Macro Implications"
+    kind: agent
+    code_ref: "app.services.macro.implications.generate_implications"
+    owner: "Risk Modeling"
+    model: "gpt-4o"
+    prompt_file: "app/services/macro/implications.py"
+    sla: "Rule hit: <1ms. LLM fallback: <3s median."
+    failure_mode: "Neutral stub returned; panel shows directionless drivers."
+    human_review: false
+    review_date: "2026-04-20"
+    policies: [investment_risk_policy, climate_risk_policy]
+    regs: [SAM_PILLAR2_ORSA]
+
+  - id: briefing_generator
+    label: "Intelligence Brief Generator"
+    kind: task
+    code_ref: "app.workers.tasks.generate_briefing.generate_daily_briefing_task"
+    owner: "Risk Modeling"
+    sla: "Daily at 06:30 UTC."
+    failure_mode: "Stale brief remains live; next-day regeneration overwrites."
+    human_review: false
+    review_date: "2026-04-15"
+    policies: [group_risk_appetite]
+    regs: []
+
+  # ── Macro shock simulator ─────────────────────────────────────
+  - id: shock_simulator
+    label: "Macro Shock Simulator"
+    kind: service
+    code_ref: "app.services.macro.simulator.run_shock"
+    owner: "Market Risk"
+    sla: "<200ms typical per run (deterministic; topological cascade)."
+    failure_mode: "HTTP 500; input validated upstream so most failures indicate config drift."
+    human_review: false
+    review_date: "2026-04-20"
+    policies: [investment_risk_policy]
+    regs: [SAM_PILLAR1, SAM_PILLAR2_ORSA]
+
+  - id: shock_narrator
+    label: "Shock Narrative Generator"
+    kind: agent
+    code_ref: "app.services.macro.narrator.generate_narrative"
+    owner: "Risk Modeling"
+    model: "gpt-4o"
+    prompt_file: "app/services/macro/narrator.py"
+    sla: "<4s median; non-blocking for the shock result."
+    failure_mode: "Run persisted without narrative; retry endpoint available."
+    human_review: false
+    review_date: "2026-04-20"
+    policies: []
+    regs: []
+
+  # ── KRI evaluation ────────────────────────────────────────────
+  - id: kri_recalc
+    label: "KRI Recalculation"
+    kind: service
+    code_ref: "app.services.kri_service.compute_kri_values"
+    owner: "Risk Modeling"
+    sla: "Synchronous via API; <2s for full catalog."
+    failure_mode: "Transaction rolled back; existing KRI values unchanged."
+    human_review: false
+    review_date: "2026-04-20"
+    policies: [group_risk_appetite, motor_underwriting_policy, life_product_policy]
+    regs: [SAM_PILLAR1, SAM_PILLAR2_ORSA, IFRS17_CSM]
+
+edges:
+  # Ingestion → dedup → orchestrator graph
+  - { from: rss_ingest,      to: dedup_ingest,     payload: "RawSignal (pre-persist)" }
+  - { from: newsapi_ingest,  to: dedup_ingest,     payload: "RawSignal (pre-persist)" }
+  - { from: manual_upload,   to: dedup_ingest,     payload: "RawSignal (pre-persist)" }
+  - { from: dedup_ingest,    to: classify_signal,  payload: "RawSignal (persisted)" }
+
+  # Agent graph — linear chain through the orchestrator nodes
+  - { from: classify_signal,    to: route_specialists, payload: "Category + confidence" }
+  - { from: route_specialists,  to: aggregate_results, payload: "Specialist outputs" }
+  - { from: aggregate_results,  to: domain_enrichment, payload: "Unified risk draft" }
+  - { from: domain_enrichment,  to: alert_decision,    payload: "Risk draft + domain impacts" }
+  - { from: alert_decision,     to: framework_matcher, payload: "Risk draft + alert level" }
+  - { from: framework_matcher,  to: persist_risk,      payload: "Risk draft + framework refs" }
+  - { from: persist_risk,       to: dedup_risks,       payload: "RiskItem (periodic scan)" }
+
+  # Clustering & briefing
+  - { from: persist_risk,      to: cluster_risks,     payload: "RiskItem list" }
+  - { from: cluster_risks,     to: prism_implications, payload: "Cluster (SA)" }
+  - { from: prism_implications, to: briefing_generator, payload: "Enriched cluster" }
+
+  # Shock flow
+  - { from: prism_implications, to: shock_simulator, payload: "Prefilled shock spec" }
+  - { from: shock_simulator,   to: shock_narrator,   payload: "Shock result" }
+
+  # KRI
+  - { from: persist_risk,      to: kri_recalc,       payload: "Domain impact" }

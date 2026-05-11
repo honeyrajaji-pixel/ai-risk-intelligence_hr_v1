@@ -137,7 +137,7 @@ export function Header() {
                         key={job.id}
                         onClick={() => {
                           setShowDropdown(false);
-                          router.push("/pipeline");
+                          router.push("/risk-processing");
                         }}
                         className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50"
                       >
@@ -172,11 +172,11 @@ export function Header() {
                 <button
                   onClick={() => {
                     setShowDropdown(false);
-                    router.push(activeTab === "notifications" ? "/alerts" : "/pipeline");
+                    router.push(activeTab === "notifications" ? "/alerts" : "/risk-processing");
                   }}
                   className="w-full text-center text-xs font-medium text-primary hover:underline"
                 >
-                  {activeTab === "notifications" ? "View All Alerts" : "View Pipeline Tracker"}
+                  {activeTab === "notifications" ? "View All Alerts" : "View Risk Processing"}
                 </button>
               </div>
             </div>

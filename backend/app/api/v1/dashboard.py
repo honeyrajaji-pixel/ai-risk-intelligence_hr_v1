@@ -32,10 +32,11 @@ async def _set_cached(r: aioredis.Redis, key: str, data, ttl: int = CACHE_TTL):
 @router.get("/summary")
 async def dashboard_summary(
     region: str | None = None,
+    date_mode: str = Query("published", pattern="^(published|ingested)$"),
     db: AsyncSession = Depends(get_db),
     r: aioredis.Redis = Depends(get_redis),
 ):
-    cache_key = region_cache_key("dashboard:summary", region)
+    cache_key = region_cache_key(f"dashboard:summary:{date_mode}", region)
     cached = await _get_cached(r, cache_key)
     if cached:
         return cached
@@ -53,8 +54,13 @@ async def dashboard_summary(
     )
     critical_risks = (await db.execute(crit_q)).scalar()
 
+    # "Today" count always uses created_at (when risk was processed/ingested),
+    # not published_at (original article date which can be days/weeks old).
+    # The date_mode toggle only affects charts and trend data, not the stat cards.
     today_q = apply_region_filter(
-        select(func.count(RiskItem.id)).where(RiskItem.created_at >= today_start),
+        select(func.count(RiskItem.id)).where(
+            RiskItem.created_at >= today_start
+        ),
         RiskItem, region
     )
     risks_today = (await db.execute(today_q)).scalar()
@@ -172,10 +178,11 @@ async def heatmap_data(
 async def trends_data(
     days: int = Query(30, ge=7, le=90),
     region: str | None = None,
+    date_mode: str = Query("published", pattern="^(published|ingested)$"),
     db: AsyncSession = Depends(get_db),
     r: aioredis.Redis = Depends(get_redis),
 ):
-    cache_key = f"dashboard:trends:{days}"
+    cache_key = f"dashboard:trends:{days}:{date_mode}"
     if region:
         cache_key = region_cache_key(cache_key, region)
     cached = await _get_cached(r, cache_key)
@@ -183,18 +190,23 @@ async def trends_data(
         return cached
 
     since = datetime.now(timezone.utc) - timedelta(days=days)
+    effective_date = (
+        func.coalesce(RiskItem.published_at, RiskItem.created_at)
+        if date_mode == "published"
+        else RiskItem.created_at
+    )
     query = (
         select(
-            func.date(RiskItem.created_at).label("date"),
+            func.date(effective_date).label("date"),
             RiskItem.category,
             func.count(RiskItem.id).label("count"),
             func.avg(RiskItem.severity).label("avg_severity"),
         )
-        .where(RiskItem.created_at >= since)
+        .where(effective_date >= since)
     )
     if region:
         query = apply_region_filter(query, RiskItem, region)
-    query = query.group_by(func.date(RiskItem.created_at), RiskItem.category).order_by(func.date(RiskItem.created_at))
+    query = query.group_by(func.date(effective_date), RiskItem.category).order_by(func.date(effective_date))
 
     result = await db.execute(query)
     data = [

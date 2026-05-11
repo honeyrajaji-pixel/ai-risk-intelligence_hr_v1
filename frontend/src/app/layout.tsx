@@ -10,7 +10,7 @@ import { ToasterProvider } from "@/components/shared/ToasterProvider";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "AI Risk Intelligence Platform",
+  title: "Risk Nexus",
   description: "AI-Driven Early Warning & Risk Monitoring System",
 };
 

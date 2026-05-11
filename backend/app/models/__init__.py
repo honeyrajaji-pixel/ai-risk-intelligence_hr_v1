@@ -11,6 +11,26 @@ from app.models.system_config import SystemConfig
 from app.models.notification import Notification, NotificationType
 from app.models.intelligence_brief import IntelligenceBrief
 from app.models.watchlist import Watchlist
+from app.models.domain import Domain, DomainMicroVariable
+from app.models.kri_threshold import KRIThreshold
+from app.models.regulation import Regulation
+from app.models.scenario import Scenario
+from app.models.user import User, UserRole
+from app.models.audit_log import AuditLog
+from app.models.macro import (
+    MacroVariable,
+    MacroSeriesPoint,
+    MacroLink,
+    MacroMicroLink,
+    MicroVariableBaseline,
+    ShockScenario,
+    ShockRun,
+)
+from app.models.governance import (
+    IngestionSource,
+    InternalPolicy,
+    AgentRun,
+)
 
 __all__ = [
     "Base", "TimestampMixin",
@@ -26,4 +46,16 @@ __all__ = [
     "Notification", "NotificationType",
     "IntelligenceBrief",
     "Watchlist",
+    "Domain",
+    "DomainMicroVariable",
+    "KRIThreshold",
+    "Regulation",
+    "Scenario",
+    "User", "UserRole",
+    "AuditLog",
+    "MacroVariable", "MacroSeriesPoint",
+    "MacroLink", "MacroMicroLink",
+    "MicroVariableBaseline",
+    "ShockScenario", "ShockRun",
+    "IngestionSource", "InternalPolicy", "AgentRun",
 ]

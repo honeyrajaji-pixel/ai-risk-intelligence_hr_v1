@@ -2,6 +2,7 @@
 
 import json
 import structlog
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from langgraph.graph import StateGraph, END
@@ -19,6 +20,32 @@ from app.agents.fraud_analyst import fraud_analyst_app
 from app.agents.internal_risk_analyst import internal_risk_analyst_app
 
 logger = structlog.get_logger()
+
+def _recency_modifier(published_at_str: str | None) -> int:
+    """Return a severity adjustment (-2 to +1) based on signal age.
+
+    Very recent signals (< 48h) get a +1 boost.
+    Signals older than 30 days get a -1 penalty.
+    Signals older than 60 days get a -2 penalty.
+    """
+    if not published_at_str:
+        return 0
+    try:
+        published = datetime.fromisoformat(published_at_str)
+        if published.tzinfo is None:
+            published = published.replace(tzinfo=timezone.utc)
+        age_days = (datetime.now(timezone.utc) - published).days
+        if age_days <= 2:
+            return 1   # Breaking news boost
+        elif age_days <= 30:
+            return 0   # Normal
+        elif age_days <= 60:
+            return -1  # Aging, less urgent
+        else:
+            return -2  # Stale
+    except (ValueError, TypeError):
+        return 0
+
 
 AGENT_MAP = {
     "news_analyst": news_analyst_app,
@@ -102,13 +129,17 @@ def aggregate_results(state: OrchestratorState) -> dict:
             "error": "No agent results to aggregate",
         }
 
+    # Apply recency modifier to severity
+    recency_mod = _recency_modifier(state.get("signal_published_at"))
+
     if len(results) == 1:
         r = results[0]
+        adjusted_severity = max(1, min(10, r["severity"] + recency_mod))
         risk_item = {
             "category": r["risk_category"],
             "subcategory": r.get("subcategory"),
             "tags": r.get("tags", []),
-            "severity": r["severity"],
+            "severity": adjusted_severity,
             "confidence": r["confidence"],
             "title": state["signal_title"][:100],
             "summary": r["summary"],
@@ -117,6 +148,8 @@ def aggregate_results(state: OrchestratorState) -> dict:
             "sentiment": r["sentiment"],
             "agent_used": r["agent_name"],
         }
+        if recency_mod != 0:
+            logger.info("recency_adjustment", original=r["severity"], adjusted=adjusted_severity, modifier=recency_mod)
         return {"final_risk_item": risk_item}
 
     # Multiple results — use LLM to aggregate
@@ -156,11 +189,13 @@ def aggregate_results(state: OrchestratorState) -> dict:
         merged_tags.update(r.get("tags", []))
     merged_tags.update(agg.get("tags", []))
 
+    base_severity = agg.get("severity", max(r["severity"] for r in results))
+    adjusted_severity = max(1, min(10, base_severity + recency_mod))
     risk_item = {
         "category": agg.get("category", results[0]["risk_category"]),
         "subcategory": agg.get("subcategory", results[0].get("subcategory")),
         "tags": list(merged_tags),
-        "severity": agg.get("severity", max(r["severity"] for r in results)),
+        "severity": adjusted_severity,
         "confidence": agg.get("confidence", max(r["confidence"] for r in results)),
         "title": agg.get("title", state["signal_title"][:100]),
         "summary": agg.get("summary", results[0]["summary"]),
@@ -169,6 +204,8 @@ def aggregate_results(state: OrchestratorState) -> dict:
         "sentiment": agg.get("sentiment", results[0]["sentiment"]),
         "agent_used": ",".join(r["agent_name"] for r in results),
     }
+    if recency_mod != 0:
+        logger.info("recency_adjustment", original=base_severity, adjusted=adjusted_severity, modifier=recency_mod)
 
     logger.info(
         "results_aggregated",
@@ -264,6 +301,74 @@ def persist_results(state: OrchestratorState) -> dict:
     return {}
 
 
+def generate_domain_analysis(state: OrchestratorState) -> dict:
+    """Score this risk across all active business domains and identify impacted micro variables."""
+    from app.core.database import SyncSessionLocal
+    from app.models.domain import Domain
+    from sqlalchemy import select as sync_select
+
+    db = SyncSessionLocal()
+    try:
+        domains = db.execute(sync_select(Domain).where(Domain.is_active == True)).scalars().all()
+    finally:
+        db.close()
+
+    if not domains:
+        return {"domain_scores": {}, "domain_impacts": {}}
+
+    # Build domain context for the prompt
+    domain_context = ""
+    for d in domains:
+        vars_list = ", ".join(v.slug for v in (d.variables or []))
+        domain_context += f"\n- {d.name} ({d.slug}): {d.description or 'N/A'}. Variables: [{vars_list}]"
+
+    risk_item = state.get("final_risk_item") or {}
+    title = risk_item.get("title", state.get("signal_title", ""))
+    category = risk_item.get("category", "")
+    severity = risk_item.get("severity", 5)
+    summary = risk_item.get("summary", "")[:800]
+    entities = [e.get("name", "") if isinstance(e, dict) else str(e) for e in risk_item.get("entities", [])[:8]]
+    regions = risk_item.get("regions", [])[:5]
+
+    prompt = f"""You are a banking and financial services risk analyst.
+
+Given this risk:
+Title: {title}
+Category: {category}
+Base Severity: {severity}/10
+Summary: {summary}
+Entities: {entities}
+Regions: {regions}
+
+And these business domains:{domain_context}
+
+For each domain, provide:
+1. A severity score (1-10) reflecting how much this risk impacts that specific domain
+2. A relevance level ("high", "medium", "low")
+3. Which micro variables from that domain are impacted, with direction ("increase", "decrease", "stress", "volatile"), magnitude ("high", "medium", "low"), and a one-sentence reasoning
+
+Return ONLY valid JSON with this structure:
+{{"domain_scores": {{"domain_slug": {{"severity": N, "relevance": "high|medium|low"}}}}, "domain_impacts": {{"domain_slug": [{{"variable": "var_slug", "direction": "increase|decrease|stress|volatile", "magnitude": "high|medium|low", "reasoning": "one sentence"}}]}}}}"""
+
+    try:
+        result = call_llm(prompt, max_tokens=2048)
+        domain_scores = {}
+        raw_scores = result.get("domain_scores", {})
+        for slug, data in raw_scores.items():
+            if isinstance(data, dict):
+                domain_scores[slug] = data.get("severity", 5)
+            elif isinstance(data, (int, float)):
+                domain_scores[slug] = int(data)
+
+        return {
+            "domain_scores": domain_scores,
+            "domain_impacts": result.get("domain_impacts", {}),
+        }
+    except Exception as e:
+        logger.warning("domain_analysis_failed", error=str(e))
+        return {"domain_scores": {}, "domain_impacts": {}}
+
+
 # Build the orchestrator graph
 orchestrator_graph = StateGraph(OrchestratorState)
 
@@ -272,6 +377,7 @@ orchestrator_graph.add_node("route_to_agents", route_to_agents)
 orchestrator_graph.add_node("aggregate_results", aggregate_results)
 orchestrator_graph.add_node("determine_alert", determine_alert)
 orchestrator_graph.add_node("generate_impact_assessment", generate_impact_assessment)
+orchestrator_graph.add_node("generate_domain_analysis", generate_domain_analysis)
 orchestrator_graph.add_node("persist_results", persist_results)
 
 orchestrator_graph.set_entry_point("classify_signal")
@@ -279,7 +385,8 @@ orchestrator_graph.add_edge("classify_signal", "route_to_agents")
 orchestrator_graph.add_edge("route_to_agents", "aggregate_results")
 orchestrator_graph.add_edge("aggregate_results", "determine_alert")
 orchestrator_graph.add_edge("determine_alert", "generate_impact_assessment")
-orchestrator_graph.add_edge("generate_impact_assessment", "persist_results")
+orchestrator_graph.add_edge("generate_impact_assessment", "generate_domain_analysis")
+orchestrator_graph.add_edge("generate_domain_analysis", "persist_results")
 orchestrator_graph.add_edge("persist_results", END)
 
 orchestrator_app = orchestrator_graph.compile()

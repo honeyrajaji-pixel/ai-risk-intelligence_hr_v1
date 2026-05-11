@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models.signal import RawSignal, SignalSource
-from app.ingestion.deduplicator import compute_content_hash, signal_exists
+from app.ingestion.deduplicator import compute_content_hash, signal_exists, is_semantically_duplicate
 from app.ingestion.sources import NEWSAPI_QUERIES
 
 logger = structlog.get_logger()
@@ -25,6 +25,7 @@ def fetch_newsapi(db: Session) -> int:
         return 0
 
     total_new = 0
+    max_age_cutoff = datetime.now(timezone.utc) - timedelta(days=settings.MAX_SIGNAL_AGE_DAYS)
     from_date = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%d")
 
     for query_config in NEWSAPI_QUERIES:
@@ -62,6 +63,10 @@ def fetch_newsapi(db: Session) -> int:
             if signal_exists(db, content_hash):
                 continue
 
+            # Semantic dedup: skip if a very similar signal already exists
+            if is_semantically_duplicate(title, content):
+                continue
+
             published_at = None
             if article.get("publishedAt"):
                 try:
@@ -70,6 +75,10 @@ def fetch_newsapi(db: Session) -> int:
                     )
                 except (ValueError, TypeError):
                     pass
+
+            # Reject signals older than max age
+            if published_at and published_at < max_age_cutoff:
+                continue
 
             signal = RawSignal(
                 source=SignalSource.NEWSAPI,

@@ -197,6 +197,20 @@ def run_pipeline_process(job_id: str, params: dict | None = None):
             completed_at=datetime.now(timezone.utc),
         )
         logger.info("pipeline_process_completed", job_id=job_id, processed=processed, errors=errors)
+
+        # Auto-recalculate KRI values after processing
+        if processed > 0:
+            try:
+                from app.services.kri_service import compute_kri_values
+                kri_db = SyncSessionLocal()
+                try:
+                    kri_result = compute_kri_values(kri_db, days=30)
+                    logger.info("auto_kri_recalculate", **kri_result)
+                finally:
+                    kri_db.close()
+            except Exception as e:
+                logger.warning("auto_kri_recalculate_failed", error=str(e))
+
         return {"status": "success", "processed": processed, "errors": errors}
 
     except Exception as e:

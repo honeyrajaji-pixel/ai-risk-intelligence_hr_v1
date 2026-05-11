@@ -4,6 +4,8 @@ from app.api.v1 import (
     health, signals, risks, alerts, dashboard, graph,
     copilot, upload, digests, pipeline, sources,
     settings, notifications, export, briefing, watchlists,
+    domains, kri, regulations, scenarios, auth, audit,
+    macro, governance,
 )
 
 api_router = APIRouter(prefix="/api/v1")
@@ -24,3 +26,13 @@ api_router.include_router(notifications.router, prefix="/notifications", tags=["
 api_router.include_router(export.router, prefix="/export", tags=["export"])
 api_router.include_router(briefing.router, prefix="/briefing", tags=["briefing"])
 api_router.include_router(watchlists.router, prefix="/watchlists", tags=["watchlists"])
+api_router.include_router(domains.router, prefix="/domains", tags=["domains"])
+api_router.include_router(kri.router, prefix="/kri", tags=["kri"])
+api_router.include_router(regulations.router, prefix="/regulations", tags=["regulations"])
+api_router.include_router(scenarios.router, prefix="/scenarios", tags=["scenarios"])
+api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
+api_router.include_router(audit.router, prefix="/audit", tags=["audit"])
+api_router.include_router(macro.macro_router, prefix="/macro", tags=["macro"])
+api_router.include_router(macro.shock_router, prefix="/shock", tags=["shock"])
+api_router.include_router(macro.insurance_router, prefix="/insurance", tags=["insurance"])
+api_router.include_router(governance.router, prefix="/governance", tags=["governance"])

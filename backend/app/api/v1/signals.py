@@ -126,6 +126,8 @@ async def process_signal_direct(signal_id: UUID):
             recommended_actions=[],
             urgency="monitor",
             error=None,
+            domain_scores={},
+            domain_impacts={},
         )
 
         result = orchestrator_app.invoke(state_input)
@@ -142,6 +144,8 @@ async def process_signal_direct(signal_id: UUID):
             impact_assessment=result.get("impact_assessment", ""),
             recommended_actions=result.get("recommended_actions", []),
             urgency=result.get("urgency", "monitor"),
+            domain_scores=result.get("domain_scores", {}),
+            domain_impacts=result.get("domain_impacts", {}),
         )
 
         return {"status": "success", **persist_result}
@@ -162,11 +166,13 @@ async def process_batch(
 
     db = SyncSessionLocal()
     try:
-        from sqlalchemy import select as sync_select
+        from sqlalchemy import select as sync_select, func as sql_func
         query = sync_select(RawSignal).where(RawSignal.is_processed == False).limit(limit)
         if source:
             query = query.where(RawSignal.source == source)
-        query = query.order_by(RawSignal.created_at.asc())
+        query = query.order_by(
+            sql_func.coalesce(RawSignal.published_at, RawSignal.created_at).desc()
+        )
 
         signals = db.execute(query).scalars().all()
         results = []
@@ -187,6 +193,8 @@ async def process_batch(
                     recommended_actions=[],
                     urgency="monitor",
                     error=None,
+                    domain_scores={},
+                    domain_impacts={},
                 )
 
                 result = orchestrator_app.invoke(state_input)
@@ -201,6 +209,8 @@ async def process_batch(
                         impact_assessment=result.get("impact_assessment", ""),
                         recommended_actions=result.get("recommended_actions", []),
                         urgency=result.get("urgency", "monitor"),
+                        domain_scores=result.get("domain_scores", {}),
+                        domain_impacts=result.get("domain_impacts", {}),
                     )
                     results.append({"signal_id": str(raw_signal.id), **persist_result})
                 else:

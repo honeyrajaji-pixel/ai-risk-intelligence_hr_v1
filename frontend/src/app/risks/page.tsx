@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { useRiskStore } from "@/stores/useRiskStore";
+import { useContextStore } from "@/stores/useContextStore";
 import Badge from "@/components/shared/Badge";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
 import EmptyState from "@/components/shared/EmptyState";
@@ -23,13 +24,15 @@ const CATEGORIES: RiskCategory[] = [
 
 export default function RisksPage() {
   const { risks, total, filters, subcategories, loading, fetchRisks, fetchSubcategories, setFilters } = useRiskStore();
+  const { selectedDomain } = useContextStore();
   const searchParams = useSearchParams();
   const idsParam = searchParams.get("ids");
 
   // Apply IDs filter from URL (from briefing cluster "View Risks")
   useEffect(() => {
     if (idsParam) {
-      setFilters({ ids: idsParam, page: 1, page_size: 50 });
+      const idCount = idsParam.split(",").length;
+      setFilters({ ids: idsParam, page: 1, page_size: Math.max(idCount, 50) });
     } else if (filters.ids) {
       // Clear IDs filter if URL no longer has it
       setFilters({ ids: undefined });
@@ -134,8 +137,35 @@ export default function RisksPage() {
           ))}
         </div>
 
+        {/* Date mode toggle */}
+        <div className="flex items-center gap-1.5 ml-auto">
+          <span className="text-[10px] text-muted-foreground">Date by:</span>
+          <div className="flex rounded-md border border-border overflow-hidden">
+            <button
+              onClick={() => setFilters({ date_mode: "published" })}
+              className={`px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                (filters.date_mode || "published") === "published"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Published
+            </button>
+            <button
+              onClick={() => setFilters({ date_mode: "ingested" })}
+              className={`px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                filters.date_mode === "ingested"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Ingested
+            </button>
+          </div>
+        </div>
+
         {/* Sort selector */}
-        <div className="flex items-center gap-1 ml-auto">
+        <div className="flex items-center gap-1">
           <span className="text-[10px] text-muted-foreground uppercase tracking-wider mr-1">Sort:</span>
           <select
             value={filters.sort || "recent"}
@@ -280,7 +310,7 @@ export default function RisksPage() {
                       </p>
 
                       <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                        <span>{formatDateTime(risk.created_at)}</span>
+                        <span>{formatDateTime(risk.published_at || risk.created_at)}</span>
                         {risk.regions_json?.length ? (
                           <>
                             <span>·</span>
@@ -321,6 +351,24 @@ export default function RisksPage() {
                           )}
                         </div>
                       )}
+
+                      {selectedDomain && risk.domain_impacts_json?.[selectedDomain] && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {risk.domain_impacts_json[selectedDomain].slice(0, 4).map((impact) => (
+                            <span
+                              key={impact.variable}
+                              className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                impact.magnitude === "high" ? "bg-red-500/10 text-red-500" :
+                                impact.magnitude === "medium" ? "bg-amber-500/10 text-amber-500" :
+                                "bg-green-500/10 text-green-500"
+                              }`}
+                            >
+                              {impact.direction === "increase" ? "\u2191" : impact.direction === "decrease" ? "\u2193" : "\u2195"}
+                              {impact.variable.replace(/_/g, " ")}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {/* Severity indicator */}
@@ -340,6 +388,19 @@ export default function RisksPage() {
                       >
                         {risk.severity}/10
                       </div>
+                      {selectedDomain && risk.domain_scores_json?.[selectedDomain] != null && (
+                        <div
+                          className="flex items-center justify-center rounded-lg px-2 py-0.5 text-[10px] font-bold text-white"
+                          style={{
+                            backgroundColor:
+                              risk.domain_scores_json[selectedDomain] >= 8 ? "#ef4444" :
+                              risk.domain_scores_json[selectedDomain] >= 6 ? "#f97316" :
+                              risk.domain_scores_json[selectedDomain] >= 4 ? "#eab308" : "#22c55e",
+                          }}
+                        >
+                          {selectedDomain.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}: {risk.domain_scores_json[selectedDomain]}/10
+                        </div>
+                      )}
                       {/* Mini severity bar */}
                       <div className="h-1 w-14 rounded-full bg-muted overflow-hidden">
                         <div

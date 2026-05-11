@@ -134,7 +134,7 @@ export default function BriefingSummaryWidget() {
           )}
         </div>
         <Link
-          href="/briefing"
+          href="/risk-briefing"
           className="text-sm font-medium text-primary hover:underline"
         >
           View Full Briefing &rarr;

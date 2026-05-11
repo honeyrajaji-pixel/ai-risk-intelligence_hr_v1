@@ -32,6 +32,7 @@ class OrchestratorState(TypedDict):
     signal_title: str
     signal_content: str
     signal_metadata: dict
+    signal_published_at: str | None  # ISO 8601 timestamp from source
     route_decision: str
     agent_results: Annotated[list[AgentResult], add]
     final_risk_item: dict | None
@@ -40,6 +41,8 @@ class OrchestratorState(TypedDict):
     recommended_actions: list
     urgency: str
     error: str | None
+    domain_scores: dict  # {"retail_banking": 8, "corporate_banking": 5, ...}
+    domain_impacts: dict  # {"retail_banking": [{"variable": ..., "direction": ..., ...}]}
 
 
 class SpecialistState(TypedDict):

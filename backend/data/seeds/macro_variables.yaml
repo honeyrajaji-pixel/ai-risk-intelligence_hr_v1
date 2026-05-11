@@ -1,0 +1,138 @@
+# Macro variables for the ABSA Insurance shock simulator.
+#
+# Loaded by `seed_macro_graph` Celery task into the `macro_variables` table.
+# Each entry traces to a real, ingestible data source.
+#
+# Tier 1 = exogenous (user-shockable). Tier 2 = SA macro (computed via cascade).
+# `source_adapter` follows the convention "<adapter_name>:<adapter_specific_id>".
+# Implemented adapters: yahoo, sarb, statssa, dmre, gpr.
+
+variables:
+  # ---------- Tier 1 — exogenous shocks (user controls these) ----------
+  - code: brent_crude
+    name: Brent Crude Oil
+    tier: 1
+    unit: USD/bbl
+    cadence: daily
+    source_adapter: yahoo:BZ=F
+    is_user_shockable: true
+    description: >
+      Front-month ICE Brent futures price. Primary global oil benchmark
+      driving SA fuel prices and a transmission channel for geopolitical
+      shocks (Middle East conflicts, OPEC actions).
+
+  - code: usd_zar
+    name: USD / ZAR Exchange Rate
+    tier: 1
+    unit: ZAR per USD
+    cadence: daily
+    source_adapter: yahoo:ZAR=X
+    is_user_shockable: true
+    description: >
+      USD/ZAR spot rate. Higher = ZAR weaker. Drives import-cost inflation,
+      reinsurance pricing in ZAR terms, and JSE-listed dual-listed stocks.
+
+  - code: gpr_index
+    name: Geopolitical Risk Index (Caldara-Iacoviello)
+    tier: 1
+    unit: index
+    cadence: monthly
+    source_adapter: gpr:GPR
+    is_user_shockable: true
+    description: >
+      Caldara & Iacoviello (2018, AER) news-based geopolitical risk index.
+      Used as a leading indicator and as a shock input proxy for events
+      like wars, terrorism, and major-power tensions.
+
+  - code: global_reins_index
+    name: Global Reinsurance Pricing Index (Guy Carpenter Rate-on-Line)
+    tier: 1
+    unit: index (Jan 2010 = 100)
+    cadence: quarterly
+    source_adapter: manual:guycarp_rol
+    is_user_shockable: true
+    description: >
+      Guy Carpenter Global Property Catastrophe Rate-on-Line index.
+      Quarterly observed values are loaded manually from public Guy Carpenter
+      and Aon market reports. Drives ABSA Insurance reinsurance cost.
+
+  # ---------- Tier 2 — SA macro (computed from Tier 1 via macro_links) ----------
+  - code: sa_cpi_yoy
+    name: SA CPI Year-on-Year
+    tier: 2
+    unit: percent
+    cadence: monthly
+    source_adapter: statssa:P0141
+    is_user_shockable: false
+    description: >
+      Statistics South Africa CPI headline year-on-year inflation (release P0141).
+      The SARB's anchor for monetary policy and a key driver of insurance
+      claim severity (parts, labour, replacement cost).
+
+  - code: sa_repo_rate
+    name: SARB Repo Rate
+    tier: 2
+    unit: percent
+    cadence: monthly
+    source_adapter: sarb:MMR001
+    is_user_shockable: false
+    description: >
+      South African Reserve Bank policy repo rate. Reacts to CPI deviation
+      from the 3-6% target band per the SARB's Taylor-style reaction function.
+
+  - code: sa_10y_bond_yield
+    name: SA 10-Year Government Bond Yield
+    tier: 2
+    unit: percent
+    cadence: monthly
+    source_adapter: manual:sa_10y_bond_yield
+    is_user_shockable: false
+    description: >
+      RSA 10-year benchmark bond yield. Sets the long-end discount rate for
+      life insurance liabilities (Solvency II / SAM equivalent discounting).
+
+  - code: jse_allshare
+    name: JSE All-Share Index
+    tier: 2
+    unit: index points
+    cadence: daily
+    source_adapter: yahoo:^J203.JO
+    is_user_shockable: false
+    description: >
+      FTSE/JSE All-Share Index (J203). Proxy for equity-side mark-to-market
+      on insurance backing assets and shareholder funds.
+
+  - code: jse_insurance
+    name: JSE Insurance Sub-Index
+    tier: 2
+    unit: index points
+    cadence: daily
+    source_adapter: yahoo:^J835.JO
+    is_user_shockable: false
+    description: >
+      FTSE/JSE Non-life Insurance Index (J835). Sector benchmark used for
+      relative sentiment on the insurance sub-sector.
+
+  - code: sa_unemployment
+    name: SA Unemployment Rate (QLFS, official)
+    tier: 2
+    unit: percent
+    cadence: quarterly
+    source_adapter: statssa:P0211
+    is_user_shockable: false
+    description: >
+      Statistics South Africa Quarterly Labour Force Survey official
+      unemployment rate. Drives lapse rate, theft loss frequency, and
+      household demand stress.
+
+  - code: sa_fuel_pump_price
+    name: SA Inland 95-Octane Petrol Pump Price
+    tier: 2
+    unit: ZAR/litre
+    cadence: monthly
+    source_adapter: dmre:petrol_95_inland
+    is_user_shockable: false
+    description: >
+      Department of Mineral Resources & Energy monthly petrol pump price
+      (Gauteng/inland 95-octane). A direct cost driver for personal motor
+      claim frequency (less driving when fuel expensive) and freight cost.

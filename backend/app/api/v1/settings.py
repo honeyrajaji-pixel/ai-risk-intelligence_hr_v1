@@ -1,13 +1,16 @@
 """Settings / Admin API — API key status, processing config, schedule, system health."""
 
 import structlog
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.auth import get_current_user
 from app.config import get_settings
+from app.models.audit_log import AuditLog
+from app.models.user import User
 from app.models.system_config import SystemConfig
 from app.models.signal import RawSignal
 from app.models.risk import RiskItem
@@ -88,13 +91,30 @@ async def get_processing_config(db: AsyncSession = Depends(get_db)):
 @router.put("/processing")
 async def update_processing_config(
     body: ProcessingConfigUpdate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ):
     """Update processing parameters."""
+    changes = {}
     if body.batch_size is not None:
-        await _upsert_config(db, "batch_size", str(max(1, min(body.batch_size, 100))))
+        val = max(1, min(body.batch_size, 100))
+        await _upsert_config(db, "batch_size", str(val))
+        changes["batch_size"] = val
     if body.alert_severity_threshold is not None:
-        await _upsert_config(db, "alert_severity_threshold", str(max(1, min(body.alert_severity_threshold, 10))))
+        val = max(1, min(body.alert_severity_threshold, 10))
+        await _upsert_config(db, "alert_severity_threshold", str(val))
+        changes["alert_severity_threshold"] = val
+
+    if changes:
+        db.add(AuditLog(
+            user_id=current_user.id if current_user else None,
+            user_email=current_user.email if current_user else None,
+            action="settings_update",
+            resource_type="processing_config",
+            details=changes,
+            ip_address=request.client.host if request.client else None,
+        ))
     await db.commit()
     return {"status": "updated"}
 
@@ -127,7 +147,9 @@ async def get_schedule_config(db: AsyncSession = Depends(get_db)):
 @router.put("/schedule")
 async def update_schedule_config(
     body: ScheduleConfigUpdate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ):
     """Update schedule intervals. Changes take effect on next Celery beat cycle."""
     if body.rss_interval is not None:
@@ -146,6 +168,16 @@ async def update_schedule_config(
         await _upsert_config(db, "processing_enabled", str(body.processing_enabled).lower())
     if body.digest_enabled is not None:
         await _upsert_config(db, "digest_enabled", str(body.digest_enabled).lower())
+    schedule_changes = {k: v for k, v in body.model_dump().items() if v is not None}
+    if schedule_changes:
+        db.add(AuditLog(
+            user_id=current_user.id if current_user else None,
+            user_email=current_user.email if current_user else None,
+            action="settings_update",
+            resource_type="schedule_config",
+            details=schedule_changes,
+            ip_address=request.client.host if request.client else None,
+        ))
     await db.commit()
     return {"status": "updated", "note": "Changes take effect on next beat cycle"}
 

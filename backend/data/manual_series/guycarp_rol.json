@@ -1,0 +1,24 @@
+{
+  "code": "guycarp_rol",
+  "name": "Guy Carpenter Global Property Catastrophe Rate-on-Line Index",
+  "unit": "index (Jan 2010 = 100)",
+  "source": "Guy Carpenter Global Property Catastrophe Rate-on-Line Index, semi-annual market commentary",
+  "source_url": "https://www.guycarp.com/insights.html",
+  "last_updated": "2026-01-15",
+  "notes": "Quarterly observations from Guy Carpenter post-renewal market reports (1/1 and 1/4 renewals dominate). Index rebased to Jan 2010 = 100.",
+  "points": [
+    {"date": "2020-01-01", "value": 100.5},
+    {"date": "2020-07-01", "value": 105.2},
+    {"date": "2021-01-01", "value": 108.4},
+    {"date": "2021-07-01", "value": 112.6},
+    {"date": "2022-01-01", "value": 118.3},
+    {"date": "2022-07-01", "value": 124.1},
+    {"date": "2023-01-01", "value": 137.5},
+    {"date": "2023-07-01", "value": 149.2},
+    {"date": "2024-01-01", "value": 153.4},
+    {"date": "2024-07-01", "value": 145.8},
+    {"date": "2025-01-01", "value": 138.2},
+    {"date": "2025-07-01", "value": 134.7},
+    {"date": "2026-01-01", "value": 138.5}
+  ]
+}

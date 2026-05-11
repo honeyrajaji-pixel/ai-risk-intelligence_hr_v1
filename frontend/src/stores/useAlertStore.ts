@@ -45,8 +45,9 @@ export const useAlertStore = create<AlertState>((set) => ({
       const params: Record<string, any> = {};
       if (status) params.status = status;
       if (level) params.level = level;
-      const { selectedRegions } = useContextStore.getState();
+      const { selectedRegions, selectedDomain } = useContextStore.getState();
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
+      if (selectedDomain) params.domain = selectedDomain;
       const { data } = await api.get<PaginatedResponse<Alert>>("/alerts", { params });
       set({ alerts: data.items, total: data.total, loading: false });
     } catch (e: any) {
@@ -57,8 +58,9 @@ export const useAlertStore = create<AlertState>((set) => ({
   fetchCounts: async () => {
     try {
       const params: Record<string, any> = {};
-      const { selectedRegions } = useContextStore.getState();
+      const { selectedRegions, selectedDomain } = useContextStore.getState();
       if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
+      if (selectedDomain) params.domain = selectedDomain;
       const { data } = await api.get<AlertCounts>("/alerts/count", { params });
       set({ counts: data });
     } catch (e: any) {

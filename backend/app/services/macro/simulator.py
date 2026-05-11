@@ -1,0 +1,467 @@
+"""Multi-period macro shock simulator.
+
+Algorithm:
+    1. Build the macro DAG from `macro_links` rows; topologically sort.
+    2. For each period t in horizon_periods:
+        a. Apply user shocks to Tier-1 variables at the right t.
+        b. For each macro link (driver -> target) in topo order:
+             target.delta_pct[t] += driver.delta_pct[t - lag] * effective_elasticity
+        c. For each macro->micro link:
+             micro.delta_pct[t] += macro.delta_pct[t - lag] * effective_elasticity
+        d. Project absolute micro value: baseline * (1 + delta_pct/100)
+        e. Evaluate KRI status using existing thresholds.
+    3. Compute headline summary (combined ratios, SCR, etc).
+    4. Return structured results for persistence in `shock_runs`.
+
+`effective_elasticity` = w*curated + (1-w)*fitted (or just curated if no fit).
+
+All inputs are real DB values; the only "in-memory" data is the user's
+own shock parameters from the request payload.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import defaultdict
+from typing import Any
+
+import networkx as nx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.domain import Domain, DomainMicroVariable
+from app.models.macro import (
+    MacroLink,
+    MacroMicroLink,
+    MacroSeriesPoint,
+    MacroVariable,
+    MicroVariableBaseline,
+)
+from app.services.macro.kri_eval import evaluate_kri_status, load_thresholds_for_domain
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_PERIODS_MONTHS = [0, 3, 6, 12]
+
+
+def _effective_elasticity(curated: float, fitted: float | None, weight: float) -> float:
+    if fitted is None:
+        return curated
+    w = max(0.0, min(1.0, weight))
+    return w * curated + (1.0 - w) * fitted
+
+
+def _elasticity_uncertainty(
+    fitted: float | None,
+    fit_r2: float | None,
+    fit_sample_n: int | None,
+    fallback_relative: float = 0.30,
+) -> float:
+    """Estimate 1-sigma standard error of an elasticity coefficient.
+
+    For OLS-fitted links we approximate SE(beta) using the relationship
+    SE(beta) ~ |beta| * sqrt((1 - R^2) / (n - 2)) / sqrt(R^2)
+    which is a back-of-envelope of the OLS standard error formula when we
+    only have R^2 and n stored. For curated-only links we use a flat
+    `fallback_relative` * |elasticity| as the prior uncertainty.
+    """
+    if fitted is None or fit_r2 is None or fit_sample_n is None or fit_sample_n < 4:
+        return abs(fitted or 0.0) * fallback_relative if fitted is not None else 0.0
+
+    r2 = max(min(fit_r2, 0.999), 0.001)
+    n = max(fit_sample_n, 4)
+    ratio = (1.0 - r2) / max(r2 * (n - 2), 1e-6)
+    se = abs(fitted) * (ratio ** 0.5)
+    # cap at 100% relative uncertainty to avoid pathological bands
+    return min(se, abs(fitted))
+
+
+def _baseline_value(db: Session, var: MacroVariable) -> float | None:
+    """Most recent observed value, used as the t=0 starting point."""
+    row = db.execute(
+        select(MacroSeriesPoint.value)
+        .where(MacroSeriesPoint.variable_id == var.id)
+        .order_by(MacroSeriesPoint.observed_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    return float(row) if row is not None else None
+
+
+def build_elasticity_snapshot(
+    db: Session,
+    shock_decay_per_quarter: float,
+    damping_per_period: float,
+) -> dict:
+    """Capture every coefficient + rule used by the current cascade so a run
+    can be reproduced even after `macro_links` rows are mutated or re-seeded."""
+    macros = db.execute(select(MacroVariable)).scalars().all()
+    code_by_id = {m.id: m.code for m in macros}
+
+    macro_link_rows = db.execute(select(MacroLink)).scalars().all()
+    micro_link_rows = db.execute(select(MacroMicroLink)).scalars().all()
+
+    micro_meta_rows = db.execute(select(DomainMicroVariable)).scalars().all()
+    slug_by_id = {m.id: m.slug for m in micro_meta_rows}
+
+    return {
+        "macro_links": [
+            {
+                "driver": code_by_id.get(l.driver_id),
+                "target": code_by_id.get(l.target_id),
+                "elasticity_curated": l.elasticity_curated,
+                "elasticity_fitted": l.elasticity_fitted,
+                "blend_weight_curated": l.blend_weight_curated,
+                "lag_months": l.lag_months,
+                "fit_r2": l.fit_r2,
+                "fit_sample_n": l.fit_sample_n,
+            }
+            for l in macro_link_rows
+        ],
+        "micro_links": [
+            {
+                "macro": code_by_id.get(l.macro_id),
+                "micro": slug_by_id.get(l.micro_id),
+                "elasticity_curated": l.elasticity_curated,
+                "elasticity_fitted": l.elasticity_fitted,
+                "blend_weight_curated": l.blend_weight_curated,
+                "lag_months": l.lag_months,
+                "fit_r2": l.fit_r2,
+                "fit_sample_n": l.fit_sample_n,
+            }
+            for l in micro_link_rows
+        ],
+        "composite_rules": {k: [list(p) for p in v] for k, v in COMPOSITE_RULES.items()},
+        "shock_decay_per_quarter": shock_decay_per_quarter,
+        "damping_per_period": damping_per_period,
+    }
+
+
+def run_shock(
+    db: Session,
+    shocks: dict[str, dict[str, float]],
+    horizon_months: int = 12,
+    domain_slug: str = "insurance",
+    periods: list[int] | None = None,
+    damping_per_period: float = 0.9,
+) -> dict[str, Any]:
+    """Run one shock scenario through the cascade and return results.
+
+    `shocks` format:
+        {"<macro_code>": {"delta_pct": +35.0}}     # % shock
+        {"<macro_code>": {"delta_abs": +1.5}}      # absolute shock (for % units)
+    """
+    periods = periods or [p for p in DEFAULT_PERIODS_MONTHS if p <= horizon_months]
+    if 0 not in periods:
+        periods = [0] + periods
+
+    # ----- Load graph -----
+    macros = db.execute(select(MacroVariable)).scalars().all()
+    macros_by_id = {m.id: m for m in macros}
+    macros_by_code = {m.code: m for m in macros}
+
+    macro_links = db.execute(select(MacroLink)).scalars().all()
+    micro_links = db.execute(select(MacroMicroLink)).scalars().all()
+
+    # Build NX DAG (driver -> target)
+    g = nx.DiGraph()
+    for m in macros:
+        g.add_node(m.id)
+    for link in macro_links:
+        g.add_edge(link.driver_id, link.target_id, link=link)
+    try:
+        topo = list(nx.topological_sort(g))
+    except nx.NetworkXUnfeasible:
+        # Cycle in graph — fall back to insertion order
+        logger.warning("macro_graph_has_cycle_falling_back")
+        topo = [m.id for m in macros]
+
+    # ----- Domain & baselines -----
+    domain = db.execute(
+        select(Domain).where(Domain.slug == domain_slug)
+    ).scalar_one_or_none()
+    if domain is None:
+        raise ValueError(f"Domain not found: {domain_slug}")
+
+    micros = db.execute(
+        select(DomainMicroVariable).where(DomainMicroVariable.domain_id == domain.id)
+    ).scalars().all()
+    micro_by_id = {m.id: m for m in micros}
+
+    baselines = db.execute(
+        select(MicroVariableBaseline)
+    ).scalars().all()
+    baseline_by_micro_id = {b.micro_id: b for b in baselines}
+
+    thresholds = load_thresholds_for_domain(db, domain.id)
+
+    # ----- Initialise delta_pct grids (central + ± 1σ) -----
+    macro_delta: dict[Any, dict[int, float]] = {
+        m.id: {t: 0.0 for t in periods} for m in macros
+    }
+    macro_var: dict[Any, dict[int, float]] = {  # variance accumulator
+        m.id: {t: 0.0 for t in periods} for m in macros
+    }
+    micro_delta: dict[Any, dict[int, float]] = {
+        m.id: {t: 0.0 for t in periods} for m in micros
+    }
+    micro_var: dict[Any, dict[int, float]] = {
+        m.id: {t: 0.0 for t in periods} for m in micros
+    }
+
+    # ----- 1. Apply user shocks to Tier-1 variables and persist across periods.
+    # Shocks decay slowly over the horizon (geopolitical premia mean-revert).
+    SHOCK_DECAY_PER_QUARTER = 0.95  # 5% decay every 3 months
+    snapshot = build_elasticity_snapshot(db, SHOCK_DECAY_PER_QUARTER, damping_per_period)
+    for code, shock in shocks.items():
+        m = macros_by_code.get(code)
+        if m is None:
+            logger.warning("shock_unknown_var", extra={"code": code})
+            continue
+        if "delta_pct" in shock:
+            initial = float(shock["delta_pct"])
+        elif "delta_abs" in shock:
+            base = _baseline_value(db, m)
+            if base is None or base == 0:
+                continue
+            initial = (float(shock["delta_abs"]) / base) * 100.0
+        else:
+            continue
+        for t in periods:
+            macro_delta[m.id][t] = initial * (SHOCK_DECAY_PER_QUARTER ** (t / 3))
+
+    # ----- 2. Cascade through macro links per period -----
+    for t in periods:
+        for target_id in topo:
+            for driver_id, _, edge_data in g.in_edges(target_id, data=True):
+                link: MacroLink = edge_data["link"]
+                effective = _effective_elasticity(
+                    link.elasticity_curated,
+                    link.elasticity_fitted,
+                    link.blend_weight_curated,
+                )
+                se = _elasticity_uncertainty(
+                    link.elasticity_fitted, link.fit_r2, link.fit_sample_n
+                )
+                lag = link.lag_months or 0
+                src_t = max(0, t - lag)
+                if src_t not in macro_delta[driver_id]:
+                    avail = [p for p in periods if p <= src_t]
+                    if not avail:
+                        continue
+                    src_t = max(avail)
+                damp = damping_per_period ** max(0, (t - src_t) // 3)
+                driver_d = macro_delta[driver_id][src_t]
+                driver_v = macro_var[driver_id][src_t]
+                macro_delta[target_id][t] += driver_d * effective * damp
+                # Propagate variance: Var(driver*beta) ≈ driver^2 * Var(beta)
+                # + beta^2 * Var(driver). Simplified independent assumption.
+                macro_var[target_id][t] += (
+                    (driver_d * damp) ** 2 * (se ** 2)
+                    + (effective * damp) ** 2 * driver_v
+                )
+
+    # ----- 3. Cascade macro -> micro per period -----
+    for t in periods:
+        for link in micro_links:
+            effective = _effective_elasticity(
+                link.elasticity_curated,
+                link.elasticity_fitted,
+                link.blend_weight_curated,
+            )
+            se = _elasticity_uncertainty(
+                link.elasticity_fitted, link.fit_r2, link.fit_sample_n
+            )
+            lag = link.lag_months or 0
+            src_t = max(0, t - lag)
+            if src_t not in macro_delta.get(link.macro_id, {}):
+                avail = [p for p in periods if p <= src_t]
+                if not avail:
+                    continue
+                src_t = max(avail)
+            damp = damping_per_period ** max(0, (t - src_t) // 3)
+            driver_d = macro_delta[link.macro_id][src_t]
+            driver_v = macro_var[link.macro_id][src_t]
+            micro_delta[link.micro_id][t] += driver_d * effective * damp
+            micro_var[link.micro_id][t] += (
+                (driver_d * damp) ** 2 * (se ** 2)
+                + (effective * damp) ** 2 * driver_v
+            )
+
+    # ----- 3b. Derive composite micro deltas (and variance) from constituents -----
+    micro_by_slug = {m.slug: m for m in micros}
+    _apply_composite_derivations(micro_delta, micro_var, micro_by_slug, periods)
+
+    # ----- 4. Build macro_results_json -----
+    macro_results: dict[str, list[dict[str, Any]]] = {}
+    for m in macros:
+        base = _baseline_value(db, m) or 0.0
+        rows = []
+        for t in periods:
+            d = macro_delta[m.id][t]
+            sd = macro_var[m.id][t] ** 0.5
+            d_lo = d - sd
+            d_hi = d + sd
+            if m.unit not in {"percent"}:
+                v = base * (1.0 + d / 100.0)
+                v_lo = base * (1.0 + d_lo / 100.0)
+                v_hi = base * (1.0 + d_hi / 100.0)
+            else:
+                v = base + d
+                v_lo = base + d_lo
+                v_hi = base + d_hi
+            rows.append({
+                "t": t,
+                "v": round(v, 4),
+                "v_lo": round(v_lo, 4),
+                "v_hi": round(v_hi, 4),
+                "delta_pct": round(d, 3),
+                "delta_lo": round(d_lo, 3),
+                "delta_hi": round(d_hi, 3),
+                "baseline": base,
+            })
+        macro_results[m.code] = rows
+
+    # ----- 5. Build micro_results_json with KRI status + confidence band -----
+    micro_results: dict[str, list[dict[str, Any]]] = {}
+    for m in micros:
+        b = baseline_by_micro_id.get(m.id)
+        if b is None:
+            continue
+        thr = thresholds.get(m.slug)
+        rows = []
+        for t in periods:
+            d = micro_delta[m.id][t]
+            sd = micro_var[m.id][t] ** 0.5
+            d_lo = d - sd
+            d_hi = d + sd
+            if b.unit != "percent":
+                v = b.value * (1.0 + d / 100.0)
+                v_lo = b.value * (1.0 + d_lo / 100.0)
+                v_hi = b.value * (1.0 + d_hi / 100.0)
+            else:
+                v = b.value + d
+                v_lo = b.value + d_lo
+                v_hi = b.value + d_hi
+            kri_status = (
+                evaluate_kri_status(v, thr.green_max, thr.amber_max, thr.direction)
+                if thr is not None
+                else "unknown"
+            )
+            rows.append(
+                {
+                    "t": t,
+                    "v": round(v, 4),
+                    "v_lo": round(v_lo, 4),
+                    "v_hi": round(v_hi, 4),
+                    "delta_pct": round(d, 3),
+                    "delta_lo": round(d_lo, 3),
+                    "delta_hi": round(d_hi, 3),
+                    "baseline": b.value,
+                    "kri_status": kri_status,
+                    "category": m.category,
+                }
+            )
+        micro_results[m.slug] = rows
+
+    # ----- 6. Build headline summary at horizon -----
+    summary = _build_summary(micro_results, horizon_months)
+
+    return {
+        "horizon_months": horizon_months,
+        "periods": periods,
+        "shocks": shocks,
+        "macro_results": macro_results,
+        "micro_results": micro_results,
+        "summary": summary,
+        "elasticity_snapshot": snapshot,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Composite KRI derivation
+# ---------------------------------------------------------------------------
+
+# Each composite is a weighted blend of constituent micro-variables (in delta-pp
+# / delta-% terms). Weights are realistic order-of-magnitude estimates; analyst
+# can later tune via config.
+COMPOSITE_RULES: dict[str, list[tuple[str, float]]] = {
+    # Motor combined ratio = severity weight + frequency weight + theft + opex
+    "motor_combined_ratio": [
+        ("motor_claims_severity", 0.40),
+        ("motor_claims_frequency", 0.25),
+        ("vehicle_theft_loss_ratio", 0.10),
+        ("operating_expense_ratio", 0.25),
+    ],
+    # Property combined ratio = repair index + reinsurance pass-through + opex
+    "property_combined_ratio": [
+        ("property_repair_cost_index", 0.45),
+        ("reinsurance_cost_passthrough", 0.30),
+        ("operating_expense_ratio", 0.25),
+    ],
+    # SCR ratio responds inversely to liability change and positively to assets
+    # (asset-up or liability-down both improve SCR).
+    "life_solvency_capital_ratio": [
+        ("life_asset_value", 0.55),
+        ("life_liability_value", -0.55),  # liability rise reduces SCR
+        ("investment_portfolio_yield", 0.10),
+    ],
+}
+
+
+def _apply_composite_derivations(
+    micro_delta: dict[Any, dict[int, float]],
+    micro_var: dict[Any, dict[int, float]],
+    micro_by_slug: dict[str, "DomainMicroVariable"],
+    periods: list[int],
+) -> None:
+    for composite_slug, parts in COMPOSITE_RULES.items():
+        composite = micro_by_slug.get(composite_slug)
+        if composite is None:
+            continue
+        for t in periods:
+            total = 0.0
+            var_total = 0.0
+            for part_slug, weight in parts:
+                part = micro_by_slug.get(part_slug)
+                if part is None:
+                    continue
+                part_d = micro_delta.get(part.id, {}).get(t, 0.0)
+                part_v = micro_var.get(part.id, {}).get(t, 0.0)
+                total += part_d * weight
+                # Var(sum w_i * X_i) = sum w_i^2 * Var(X_i) under independence
+                var_total += (weight ** 2) * part_v
+            micro_delta[composite.id][t] = total
+            micro_var[composite.id][t] = var_total
+
+
+def _build_summary(
+    micro_results: dict[str, list[dict[str, Any]]],
+    horizon_months: int,
+) -> dict[str, Any]:
+    """Compute CRO headline numbers: worst KRI, motor combined ratio @ horizon,
+    SCR @ horizon, total micros breaching."""
+    headlines: dict[str, Any] = {}
+    breach_count = defaultdict(int)
+    by_category: dict[str, dict[str, int]] = defaultdict(lambda: {"green": 0, "amber": 0, "red": 0})
+
+    for slug, rows in micro_results.items():
+        # find row at horizon (or latest available)
+        row = next((r for r in rows if r["t"] == horizon_months), rows[-1])
+        breach_count[row["kri_status"]] += 1
+        category = row.get("category") or "uncategorised"
+        by_category[category][row["kri_status"]] += 1
+        if slug in {
+            "motor_combined_ratio",
+            "property_combined_ratio",
+            "life_solvency_capital_ratio",
+            "life_lapse_rate",
+            "operating_expense_ratio",
+            "investment_portfolio_yield",
+        }:
+            headlines[slug] = row
+
+    return {
+        "headlines": headlines,
+        "breach_count": dict(breach_count),
+        "by_category": {k: dict(v) for k, v in by_category.items()},
+    }

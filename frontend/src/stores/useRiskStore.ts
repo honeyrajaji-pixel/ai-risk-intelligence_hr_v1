@@ -14,6 +14,7 @@ interface RiskFilters {
   ids?: string;
   days?: number;    // Time filter: last N days
   sort?: string;    // Sort: recent, severity, relevance
+  date_mode?: "published" | "ingested";  // Published date vs ingestion date
   page: number;
   page_size: number;
 }
@@ -53,11 +54,16 @@ export const useRiskStore = create<RiskState>((set, get) => ({
       if (filters.ids) params.ids = filters.ids;
       if (filters.days) params.days = filters.days;
       if (filters.sort) params.sort = filters.sort;
+      params.date_mode = filters.date_mode || "published";
       if (filters.category) params.category = filters.category;
       if (filters.subcategory) params.subcategory = filters.subcategory;
       if (filters.min_severity) params.severity_min = filters.min_severity;
-      const { selectedRegions } = useContextStore.getState();
-      if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
+      // Skip context store filters when viewing specific IDs (e.g. from scenario results)
+      if (!filters.ids) {
+        const { selectedRegions, selectedDomain } = useContextStore.getState();
+        if (selectedRegions.length > 0) params.region = selectedRegions.join(",");
+        if (selectedDomain) params.domain = selectedDomain;
+      }
       if (filters.region) params.region = filters.region;
 
       const { data } = await api.get<PaginatedResponse<RiskItem>>("/risks", { params });

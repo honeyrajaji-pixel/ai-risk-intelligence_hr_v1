@@ -43,3 +43,26 @@ htmlcov/
 *.log
 nul
 .playwright-mcp/
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Local dev logs
+.dev-logs/
+
+# Build artifacts
+frontend/tsconfig.tsbuildinfo
+
+# Celery runtime state
+backend/celerybeat-schedule
+backend/celerybeat-schedule.*
+
+# Working screenshots (repo root)
+/*.png
+
+# Local presentation/deck working files
+decks/node_modules/
+decks/package-lock.json
+
+# Setup-script output (big data bundles)
+backup/

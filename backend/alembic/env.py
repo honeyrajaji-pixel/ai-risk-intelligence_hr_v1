@@ -5,10 +5,15 @@ from alembic import context
 
 from app.models.base import Base
 # Import all models so they're registered with Base.metadata
-from app.models import (
+from app.models import (  # noqa: F401
     RawSignal, RiskItem, Alert, Entity, DataSource, DailyDigest,
     CopilotConversation, CopilotMessage, PipelineJob,
+    SystemConfig, Notification, IntelligenceBrief, Watchlist,
+    RiskSubcategory, Domain, DomainMicroVariable, KRIThreshold,
+    Regulation, Scenario, User, AuditLog,
 )
+from app.models.kri_history import KRISnapshot  # noqa: F401
+from app.models.scenario_run import ScenarioRun  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:

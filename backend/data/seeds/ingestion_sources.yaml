@@ -1,0 +1,71 @@
+# ─────────────────────────────────────────────────────────────────────
+# Ingestion source catalog.
+#
+# trust_tier:
+#   1 = Regulator / official / prudential body
+#   2 = Major publication, wire service, exchange, industry association
+#   3 = Aggregator / blog / secondary commentary
+# ─────────────────────────────────────────────────────────────────────
+
+sources:
+  # ── Tier 1: Regulators & official bodies ──────────────────────────
+  - slug: rss_bis
+    display_name: "Bank for International Settlements (BIS)"
+    kind: rss
+    url: "https://www.bis.org/rss/home.xml"
+    jurisdiction: international
+    trust_tier: 1
+    enabled: true
+    notes: "Central-bank-of-central-banks. Primary source for prudential guidance."
+
+  - slug: rss_ecb
+    display_name: "European Central Bank (ECB)"
+    kind: rss
+    url: "https://www.ecb.europa.eu/press/press_conference/monetary-policy-statement/rss/mps.xml"
+    jurisdiction: europe
+    trust_tier: 1
+    enabled: true
+    notes: "ECB press and monetary policy releases."
+
+  - slug: rss_sarb
+    display_name: "South African Reserve Bank (SARB)"
+    kind: rss
+    url: "https://www.resbank.co.za/RSS/Feeds.aspx"
+    jurisdiction: south_africa
+    trust_tier: 1
+    enabled: false
+    notes: "Placeholder — verify feed URL with SARB comms before enabling."
+
+  # ── Tier 2: Major publications & wires ────────────────────────────
+  - slug: rss_reuters
+    display_name: "Reuters Financial Regulation"
+    kind: rss
+    url: "https://www.reutersagency.com/feed/"
+    jurisdiction: international
+    trust_tier: 2
+    enabled: true
+    notes: "Global wire coverage of financial regulation and risk events."
+
+  - slug: newsapi
+    display_name: "NewsAPI.org (aggregator)"
+    kind: newsapi
+    url: "https://newsapi.org/v2/everything"
+    jurisdiction: international
+    trust_tier: 2
+    enabled: true
+    notes: >-
+      Cross-publication aggregator. Scoped via query filters to reputable
+      financial/insurance outlets; individual article trust varies by
+      publisher (surfaced in raw_signal metadata).
+
+  # ── Tier 3: Aggregators / manual ──────────────────────────────────
+  - slug: csv_upload
+    display_name: "Manual CSV Upload"
+    kind: upload
+    url: null
+    jurisdiction: internal
+    trust_tier: 3
+    enabled: true
+    notes: >-
+      User-uploaded content via the /upload page. Trust varies by uploader;
+      treat as tier 3 unless individual files are vetted.
