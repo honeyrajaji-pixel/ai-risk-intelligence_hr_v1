@@ -79,6 +79,21 @@ class MacroLinkOut(BaseModel):
     literature_ref: str | None = None
 
 
+class MacroMicroLinkOut(BaseModel):
+    driver_code: str
+    micro_slug: str
+    micro_name: str
+    business_line: str | None
+    elasticity_curated: float
+    elasticity_fitted: float | None
+    fit_r2: float | None
+    fit_sample_n: int | None
+    blend_weight_curated: float
+    lag_months: int
+    rationale: str
+    literature_ref: str | None = None
+
+
 class MicroVarOut(BaseModel):
     slug: str
     name: str
@@ -212,6 +227,46 @@ async def list_macro_links(db: AsyncSession = Depends(get_db)):
         MacroLinkOut(
             driver_code=by_id[l.driver_id].code,
             target_code=by_id[l.target_id].code,
+            elasticity_curated=l.elasticity_curated,
+            elasticity_fitted=l.elasticity_fitted,
+            fit_r2=l.fit_r2,
+            fit_sample_n=l.fit_sample_n,
+            blend_weight_curated=l.blend_weight_curated,
+            lag_months=l.lag_months,
+            rationale=l.rationale,
+            literature_ref=l.literature_ref,
+        )
+        for l in rows
+    ]
+
+
+@macro_router.get("/micro-links", response_model=list[MacroMicroLinkOut])
+async def list_macro_micro_links(db: AsyncSession = Depends(get_db)):
+    """Macro→Insurance-micro elasticity edges with full provenance.
+
+    Powers SD2.2 — Methodology — Macro to Micro Elasticity Matrix on the
+    Macro Shock page. Same shape as /macro/links but the target is a domain
+    micro-variable (slug + name + business line) rather than another macro.
+    """
+    rows = (await db.execute(select(MacroMicroLink))).scalars().all()
+    macro_ids = {l.macro_id for l in rows}
+    micro_ids = {l.micro_id for l in rows}
+    macros = (
+        await db.execute(select(MacroVariable).where(MacroVariable.id.in_(macro_ids)))
+    ).scalars().all()
+    micros = (
+        await db.execute(
+            select(DomainMicroVariable).where(DomainMicroVariable.id.in_(micro_ids))
+        )
+    ).scalars().all()
+    macro_by_id = {m.id: m for m in macros}
+    micro_by_id = {m.id: m for m in micros}
+    return [
+        MacroMicroLinkOut(
+            driver_code=macro_by_id[l.macro_id].code,
+            micro_slug=micro_by_id[l.micro_id].slug,
+            micro_name=micro_by_id[l.micro_id].name,
+            business_line=l.business_line,
             elasticity_curated=l.elasticity_curated,
             elasticity_fitted=l.elasticity_fitted,
             fit_r2=l.fit_r2,

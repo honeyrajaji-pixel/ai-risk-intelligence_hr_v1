@@ -1,7 +1,7 @@
-"use client";
+"use client"
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import {
   LineChart,
   Line,
@@ -9,18 +9,15 @@ import {
   YAxis,
   Tooltip,
   ResponsiveContainer,
-} from "recharts";
+} from "recharts"
 import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
-  Clock,
   Database,
   ExternalLink,
   Eye,
   GitBranch,
-  GitCompare,
-  History,
   MessageSquare,
   Network,
   Play,
@@ -32,15 +29,17 @@ import {
   TrendingUp,
   X,
   Zap,
-} from "lucide-react";
-import toast from "react-hot-toast";
-import api from "@/lib/api";
-import Card, { CardHeader } from "@/components/shared/Card";
-import LoadingSpinner from "@/components/shared/LoadingSpinner";
-import PageHeader from "@/components/shared/PageHeader";
-import Badge from "@/components/shared/Badge";
-import { GovernanceDrawerTrigger } from "@/components/governance/GovernanceDrawer";
-import { cn } from "@/lib/utils";
+} from "lucide-react"
+import toast from "react-hot-toast"
+import api from "@/lib/api"
+import Card, { CardHeader } from "@/components/shared/Card"
+import LoadingSpinner from "@/components/shared/LoadingSpinner"
+import PageHeader from "@/components/shared/PageHeader"
+import SectionMarker from "@/components/shared/SectionMarker"
+import Badge from "@/components/shared/Badge"
+import { CompareModal } from "../_shared"
+import { GovernanceDrawerTrigger } from "@/components/governance/GovernanceDrawer"
+import { cn } from "@/lib/utils"
 import {
   useMacroShockStore,
   type InsuranceMicroVariable,
@@ -49,14 +48,14 @@ import {
   type PeriodPoint,
   type SankeyData,
   type ShockScenario,
-} from "@/stores/useMacroShockStore";
+} from "@/stores/useMacroShockStore"
 
 const KRI_COLOURS: Record<string, string> = {
   green: "bg-emerald-500/15 text-emerald-600 border-emerald-500/30",
   amber: "bg-amber-500/15 text-amber-600 border-amber-500/30",
   red: "bg-red-500/15 text-red-600 border-red-500/30",
   unknown: "bg-muted text-muted-foreground border-border",
-};
+}
 
 const CATEGORY_LABELS: Record<string, string> = {
   short_term_motor: "Short-term · Motor",
@@ -64,30 +63,30 @@ const CATEGORY_LABELS: Record<string, string> = {
   life: "Life",
   investments: "Investments",
   cross_cutting: "Cross-cutting",
-};
+}
 
-const HORIZONS = [3, 6, 12, 24];
+const HORIZONS = [3, 6, 12, 24]
 
 function fmtNumber(n: number, decimals = 2): string {
-  if (n == null || Number.isNaN(n)) return "—";
+  if (n == null || Number.isNaN(n)) return "—"
   if (Math.abs(n) >= 1000) {
-    return n.toLocaleString(undefined, { maximumFractionDigits: 0 });
+    return n.toLocaleString(undefined, { maximumFractionDigits: 0 })
   }
   return n.toLocaleString(undefined, {
     minimumFractionDigits: 0,
     maximumFractionDigits: decimals,
-  });
+  })
 }
 
 function fmtDelta(n: number): string {
-  if (Math.abs(n) < 0.01) return "0.00%";
-  const sign = n > 0 ? "+" : "";
-  return `${sign}${n.toFixed(2)}%`;
+  if (Math.abs(n) < 0.01) return "0.00%"
+  const sign = n > 0 ? "+" : ""
+  return `${sign}${n.toFixed(2)}%`
 }
 
 function deltaTone(n: number): string {
-  if (Math.abs(n) < 0.05) return "text-muted-foreground";
-  return n > 0 ? "text-red-500" : "text-emerald-500";
+  if (Math.abs(n) < 0.05) return "text-muted-foreground"
+  return n > 0 ? "text-red-500" : "text-emerald-500"
 }
 
 function shortLabel(name: string): string {
@@ -96,7 +95,7 @@ function shortLabel(name: string): string {
     .replace(/Global Reinsurance Pricing Index \(Guy Carpenter Rate-on-Line\)/, "Global Reins. Pricing")
     .replace(/Geopolitical Risk Index/, "GPR Index")
     .replace(/USD \/ ZAR Exchange Rate/, "USD/ZAR")
-    .trim();
+    .trim()
 }
 
 // ---------------------------------------------------------------------------
@@ -104,11 +103,11 @@ function shortLabel(name: string): string {
 // ---------------------------------------------------------------------------
 
 function ActiveShocksChip() {
-  const { shocks, variables, clearShock, horizonMonths } = useMacroShockStore();
-  const codes = Object.keys(shocks);
-  if (codes.length === 0) return null;
-  const byCode: Record<string, MacroVariable> = {};
-  variables.forEach((v) => (byCode[v.code] = v));
+  const { shocks, variables, clearShock, horizonMonths } = useMacroShockStore()
+  const codes = Object.keys(shocks)
+  if (codes.length === 0) return null
+  const byCode: Record<string, MacroVariable> = {}
+  variables.forEach((v) => (byCode[v.code] = v))
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/20 bg-primary/[0.04] px-3 py-2 ring-1 ring-inset ring-primary/10">
@@ -116,7 +115,7 @@ function ActiveShocksChip() {
         Active shocks · {horizonMonths}M horizon
       </span>
       {codes.map((c) => {
-        const dp = shocks[c];
+        const dp = shocks[c]
         return (
           <span
             key={c}
@@ -136,10 +135,10 @@ function ActiveShocksChip() {
               <X className="h-3 w-3" />
             </button>
           </span>
-        );
+        )
       })}
     </div>
-  );
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -158,25 +157,24 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
     setHorizon,
     applyTemplate,
     runShock,
-  } = useMacroShockStore();
+  } = useMacroShockStore()
 
-  const shockable = variables.filter((v) => v.is_user_shockable);
-  const hasShocks = Object.keys(shocks).length > 0;
+  const shockable = variables.filter((v) => v.is_user_shockable)
+  const hasShocks = Object.keys(shocks).length > 0
 
   const resetAll = () => {
-    Object.keys(shocks).forEach((c) => clearShock(c));
-  };
+    Object.keys(shocks).forEach((c) => clearShock(c))
+  }
 
   return (
     <Card className="space-y-5 sticky top-4" padding="md">
       {/* Header: title + horizon selector */}
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 ring-1 ring-primary/15">
-            <Sliders className="h-3.5 w-3.5 text-primary" />
-          </div>
-          <h2 className="text-sm font-semibold text-foreground">Shock control</h2>
-        </div>
+        <SectionMarker
+          number="S1"
+          title="Shock Controls"
+          icon={<Sliders className="h-3.5 w-3.5" />}
+        />
         <div className="inline-flex rounded-md border border-border bg-background p-0.5">
           {HORIZONS.map((h) => (
             <button
@@ -205,8 +203,8 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
           defaultValue=""
           onChange={(e) => {
             if (e.target.value) {
-              applyTemplate(e.target.value);
-              e.currentTarget.value = "";
+              applyTemplate(e.target.value)
+              e.currentTarget.value = ""
             }
           }}
         >
@@ -225,8 +223,8 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
           Drivers
         </p>
         {shockable.map((v) => {
-          const value = shocks[v.code] ?? 0;
-          const isShocked = v.code in shocks;
+          const value = shocks[v.code] ?? 0
+          const isShocked = v.code in shocks
           return (
             <div key={v.code}>
               <div className="mb-1 flex items-baseline justify-between gap-2">
@@ -260,7 +258,7 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
                 </span>
               </div>
             </div>
-          );
+          )
         })}
       </div>
 
@@ -301,7 +299,7 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
         </div>
       </div>
     </Card>
-  );
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -309,19 +307,19 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
 // ---------------------------------------------------------------------------
 
 function BaselineKRIPanel() {
-  const micros = useMacroShockStore((s) => s.micros);
-  const grouped: Record<string, InsuranceMicroVariable[]> = {};
+  const micros = useMacroShockStore((s) => s.micros)
+  const grouped: Record<string, InsuranceMicroVariable[]> = {}
   micros.forEach((m) => {
-    const cat = m.category ?? "other";
-    grouped[cat] = grouped[cat] ?? [];
-    grouped[cat].push(m);
-  });
+    const cat = m.category ?? "other"
+    grouped[cat] = grouped[cat] ?? []
+    grouped[cat].push(m)
+  })
 
-  const tally = { green: 0, amber: 0, red: 0, unknown: 0 } as Record<string, number>;
+  const tally = { green: 0, amber: 0, red: 0, unknown: 0 } as Record<string, number>
   micros.forEach((m) => {
-    const k = m.kri_status_now ?? "unknown";
-    tally[k] = (tally[k] ?? 0) + 1;
-  });
+    const k = m.kri_status_now ?? "unknown"
+    tally[k] = (tally[k] ?? 0) + 1
+  })
 
   return (
     <Card padding="md">
@@ -369,7 +367,7 @@ function BaselineKRIPanel() {
         ))}
       </div>
     </Card>
-  );
+  )
 }
 
 function KRITallyPill({
@@ -377,29 +375,29 @@ function KRITallyPill({
   count,
   label,
 }: {
-  tone: "emerald" | "amber" | "red";
-  count: number;
-  label: string;
+  tone: "emerald" | "amber" | "red"
+  count: number
+  label: string
 }) {
   const styles = {
     emerald: "bg-emerald-500/10 text-emerald-600 ring-emerald-500/20 dark:text-emerald-400",
     amber: "bg-amber-500/10 text-amber-700 ring-amber-500/20 dark:text-amber-400",
     red: "bg-red-500/10 text-red-600 ring-red-500/20 dark:text-red-400",
-  }[tone];
+  }[tone]
   return (
     <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ring-1 ring-inset tabular-nums", styles)}>
       <span className="font-semibold">{count}</span>
       <span className="opacity-80">{label}</span>
     </span>
-  );
+  )
 }
 
 const KRI_DOT_STYLES: Record<string, string> = {
-  green:   "bg-emerald-500 ring-emerald-500/30",
-  amber:   "bg-amber-500 ring-amber-500/30",
-  red:     "bg-red-500 ring-red-500/30",
+  green: "bg-emerald-500 ring-emerald-500/30",
+  amber: "bg-amber-500 ring-amber-500/30",
+  red: "bg-red-500 ring-red-500/30",
   unknown: "bg-muted-foreground/40 ring-border",
-};
+}
 
 function KRIDot({ status }: { status: string }) {
   return (
@@ -408,11 +406,11 @@ function KRIDot({ status }: { status: string }) {
       aria-label={`KRI status: ${status}`}
       className={cn("inline-block h-2 w-2 rounded-full ring-2 ring-offset-0", KRI_DOT_STYLES[status] ?? KRI_DOT_STYLES.unknown)}
     />
-  );
+  )
 }
 
 function TemplateQuickPick() {
-  const { scenarios, applyTemplate } = useMacroShockStore();
+  const { scenarios, applyTemplate } = useMacroShockStore()
   return (
     <Card padding="md">
       <CardHeader
@@ -444,7 +442,7 @@ function TemplateQuickPick() {
             )}
             <div className="mt-2.5 flex flex-wrap gap-1">
               {Object.entries(s.shocks_json).map(([code, spec]) => {
-                const dp = spec.delta_pct;
+                const dp = spec.delta_pct
                 return (
                   <span
                     key={code}
@@ -460,14 +458,14 @@ function TemplateQuickPick() {
                       {dp != null ? fmtDelta(dp) : "abs"}
                     </span>
                   </span>
-                );
+                )
               })}
             </div>
           </button>
         ))}
       </div>
     </Card>
-  );
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -475,11 +473,11 @@ function TemplateQuickPick() {
 // ---------------------------------------------------------------------------
 
 function HeadlineCards() {
-  const result = useMacroShockStore((s) => s.result);
-  if (!result) return null;
-  const headlines = result.summary_json.headlines;
-  const breachCount = result.summary_json.breach_count;
-  const headlineKeys = Object.keys(headlines);
+  const result = useMacroShockStore((s) => s.result)
+  if (!result) return null
+  const headlines = result.summary_json.headlines
+  const breachCount = result.summary_json.breach_count
+  const headlineKeys = Object.keys(headlines)
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -502,7 +500,7 @@ function HeadlineCards() {
         </div>
       </Card>
       {headlineKeys.slice(0, 3).map((slug) => {
-        const row = headlines[slug];
+        const row = headlines[slug]
         return (
           <Card key={slug} padding="md">
             <div className="truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -520,35 +518,40 @@ function HeadlineCards() {
               </span>
             </div>
           </Card>
-        );
+        )
       })}
     </div>
-  );
+  )
 }
 
 function MultiPeriodGrid() {
-  const result = useMacroShockStore((s) => s.result);
-  const micros = useMacroShockStore((s) => s.micros);
+  const result = useMacroShockStore((s) => s.result)
+  const micros = useMacroShockStore((s) => s.micros)
   const slugMeta = useMemo(() => {
-    const m: Record<string, InsuranceMicroVariable> = {};
-    micros.forEach((mi) => (m[mi.slug] = mi));
-    return m;
-  }, [micros]);
-  if (!result) return null;
+    const m: Record<string, InsuranceMicroVariable> = {}
+    micros.forEach((mi) => (m[mi.slug] = mi))
+    return m
+  }, [micros])
+  if (!result) return null
 
-  const grouped: Record<string, [string, PeriodPoint[]][]> = {};
+  const grouped: Record<string, [string, PeriodPoint[]][]> = {}
   Object.entries(result.micro_results_json).forEach(([slug, rows]) => {
-    const cat = rows[0]?.category ?? "uncategorised";
-    grouped[cat] = grouped[cat] ?? [];
-    grouped[cat].push([slug, rows]);
-  });
+    const cat = rows[0]?.category ?? "uncategorised"
+    grouped[cat] = grouped[cat] ?? []
+    grouped[cat].push([slug, rows])
+  })
 
   const periods =
-    result.macro_results_json[Object.keys(result.macro_results_json)[0]]?.map((r) => r.t) ?? [];
+    result.macro_results_json[Object.keys(result.macro_results_json)[0]]?.map((r) => r.t) ?? []
 
   return (
     <Card padding="md">
-      <CardHeader>Insurance micro-variables — projected through horizon</CardHeader>
+      <CardHeader>
+        <SectionMarker
+          number="S3.2"
+          title="Overtime Impact & Decay"
+        />
+      </CardHeader>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -574,8 +577,8 @@ function MultiPeriodGrid() {
                 </td>
               </tr>,
               ...rows.map(([slug, points]) => {
-                const last = points[points.length - 1];
-                const meta = slugMeta[slug];
+                const last = points[points.length - 1]
+                const meta = slugMeta[slug]
                 return (
                   <tr key={slug} className="border-b border-border/40">
                     <td className="py-1.5 pr-4 max-w-[280px]">
@@ -605,7 +608,7 @@ function MultiPeriodGrid() {
                       const hasBand =
                         p.v_lo != null &&
                         p.v_hi != null &&
-                        Math.abs((p.v_hi ?? 0) - (p.v_lo ?? 0)) > 0.001;
+                        Math.abs((p.v_hi ?? 0) - (p.v_lo ?? 0)) > 0.001
                       return (
                         <td key={p.t} className="px-2 py-1.5 text-right">
                           <div className="tabular-nums">{fmtNumber(p.v)}</div>
@@ -621,7 +624,7 @@ function MultiPeriodGrid() {
                             </div>
                           )}
                         </td>
-                      );
+                      )
                     })}
                     <td className="py-1.5 pl-2 text-center">
                       <span
@@ -634,34 +637,39 @@ function MultiPeriodGrid() {
                       </span>
                     </td>
                   </tr>
-                );
+                )
               }),
             ])}
           </tbody>
         </table>
       </div>
     </Card>
-  );
+  )
 }
 
 function MacroCascadeTable() {
-  const result = useMacroShockStore((s) => s.result);
-  const variables = useMacroShockStore((s) => s.variables);
-  if (!result) return null;
-  const byCode: Record<string, MacroVariable> = {};
-  variables.forEach((v) => (byCode[v.code] = v));
+  const result = useMacroShockStore((s) => s.result)
+  const variables = useMacroShockStore((s) => s.variables)
+  if (!result) return null
+  const byCode: Record<string, MacroVariable> = {}
+  variables.forEach((v) => (byCode[v.code] = v))
   const periods =
-    result.macro_results_json[Object.keys(result.macro_results_json)[0]]?.map((r) => r.t) ?? [];
+    result.macro_results_json[Object.keys(result.macro_results_json)[0]]?.map((r) => r.t) ?? []
 
   const orderedCodes = Object.keys(result.macro_results_json).sort((a, b) => {
-    const ta = byCode[a]?.tier ?? 99;
-    const tb = byCode[b]?.tier ?? 99;
-    return ta - tb || a.localeCompare(b);
-  });
+    const ta = byCode[a]?.tier ?? 99
+    const tb = byCode[b]?.tier ?? 99
+    return ta - tb || a.localeCompare(b)
+  })
 
   return (
     <Card padding="md">
-      <CardHeader>Macro cascade — Tier 1 (exogenous) → Tier 2 (SA macro)</CardHeader>
+      <CardHeader>
+        <SectionMarker
+          number="S2"
+          title="Macro Cascade  "
+        />
+      </CardHeader>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -677,14 +685,30 @@ function MacroCascadeTable() {
           </thead>
           <tbody>
             {orderedCodes.map((code) => {
-              const points = result.macro_results_json[code];
-              const meta = byCode[code];
+              const points = result.macro_results_json[code]
+              const meta = byCode[code]
               return (
                 <tr key={code} className="border-b border-border/40">
                   <td className="py-1.5 pr-4">
                     <div className="flex items-center gap-2">
-                      <span className="rounded bg-muted px-1 py-0.5 text-[10px] font-semibold tabular-nums">
-                        T{meta?.tier ?? "?"}
+                      <span
+                        className={cn(
+                          "rounded px-1 py-0.5 text-[10px] font-semibold tabular-nums",
+                          meta?.tier === 1
+                            ? "bg-primary/15 text-primary"
+                            : meta?.tier === 2
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                              : "bg-muted text-muted-foreground"
+                        )}
+                        title={
+                          meta?.tier === 1
+                            ? "Global · exogenous, user-shockable"
+                            : meta?.tier === 2
+                              ? "Local · derived SA macro"
+                              : undefined
+                        }
+                      >
+                        {meta?.tier === 1 ? "G" : meta?.tier === 2 ? "L" : "?"}
                       </span>
                       <span className="font-medium truncate max-w-[260px]" title={meta?.name}>
                         {shortLabel(meta?.name ?? code)}
@@ -704,32 +728,34 @@ function MacroCascadeTable() {
                     </td>
                   ))}
                 </tr>
-              );
+              )
             })}
           </tbody>
         </table>
       </div>
     </Card>
-  );
+  )
 }
 
 function HistoricalTrendPanel() {
-  const { variables, series, fetchSeries } = useMacroShockStore();
-  const [code, setCode] = useState<string>("usd_zar");
+  const { variables, series, fetchSeries } = useMacroShockStore()
+  const [code, setCode] = useState<string>("usd_zar")
 
   useEffect(() => {
-    fetchSeries(code);
-  }, [code, fetchSeries]);
+    fetchSeries(code)
+  }, [code, fetchSeries])
 
-  const meta = variables.find((v) => v.code === code);
-  const data = series.map((p) => ({ date: p.date, value: p.value }));
+  const meta = variables.find((v) => v.code === code)
+  const data = series.map((p) => ({ date: p.date, value: p.value }))
 
   return (
     <Card padding="md">
       <div className="mb-3 flex items-center justify-between">
-        <CardHeader className="mb-0 flex items-center gap-2">
-          <TrendingUp className="h-4 w-4" /> Historical trend (real, sourced)
-        </CardHeader>
+        <SectionMarker
+          number="SD1"
+          title="Historic Trends (real, sourced)"
+          icon={<TrendingUp className="h-4 w-4" />}
+        />
         <select
           className="rounded-md border border-border bg-background px-2 py-1 text-xs"
           value={code}
@@ -763,21 +789,22 @@ function HistoricalTrendPanel() {
         {data[data.length - 1] ? fmtNumber(data[data.length - 1].value, 4) : "—"} {meta?.unit}
       </div>
     </Card>
-  );
+  )
 }
 
 function ElasticityPanel() {
-  const links = useMacroShockStore((s) => s.links);
-  const [open, setOpen] = useState(false);
+  const links = useMacroShockStore((s) => s.links)
+  const [open, setOpen] = useState(false)
   return (
     <Card padding="md">
       <button
         onClick={() => setOpen((o) => !o)}
         className="flex w-full items-center justify-between text-left"
       >
-        <CardHeader className="mb-0">
-          Methodology — elasticity matrix (curated vs OLS-fitted)
-        </CardHeader>
+        <SectionMarker
+          number="SD2.1"
+          title="Methodology — Macro Elasticity Matrix (curated vs OLS-fitted)"
+        />
         {open ? (
           <ChevronUp className="h-4 w-4 text-muted-foreground" />
         ) : (
@@ -829,7 +856,97 @@ function ElasticityPanel() {
         </div>
       )}
     </Card>
-  );
+  )
+}
+
+// ---------------------------------------------------------------------------
+// SD2.2 — Macro to Micro Elasticity Matrix.
+// Mirrors ElasticityPanel but the target is a domain micro-variable.
+// ---------------------------------------------------------------------------
+
+function MicroElasticityPanel() {
+  const microLinks = useMacroShockStore((s) => s.microLinks)
+  const [open, setOpen] = useState(false)
+
+  // Sort by business_line then driver_code for a tidy read.
+  const sorted = [...microLinks].sort((a, b) => {
+    const byBl = (a.business_line ?? "").localeCompare(b.business_line ?? "")
+    if (byBl !== 0) return byBl
+    return a.driver_code.localeCompare(b.driver_code)
+  })
+
+  return (
+    <Card padding="md">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between text-left"
+      >
+        <SectionMarker
+          number="SD2.2"
+          title="Methodology — Macro to Micro Elasticity Matrix (curated vs OLS-fitted)"
+        />
+        {open ? (
+          <ChevronUp className="h-4 w-4 text-muted-foreground" />
+        ) : (
+          <ChevronDown className="h-4 w-4 text-muted-foreground" />
+        )}
+      </button>
+      {open && sorted.length === 0 && (
+        <div className="mt-4 rounded-md border border-dashed border-border bg-muted/30 px-4 py-6 text-center text-xs text-muted-foreground">
+          No macro→micro links available. Confirm <code>/macro/micro-links</code> is reachable
+          and the seed migration has populated <code>macro_micro_links</code>.
+        </div>
+      )}
+      {open && sorted.length > 0 && (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs text-muted-foreground">
+                <th className="py-2 pr-3 text-left font-medium">Macro → Micro</th>
+                <th className="py-2 px-2 text-left font-medium">Business line</th>
+                <th className="py-2 px-2 text-right font-medium">Curated</th>
+                <th className="py-2 px-2 text-right font-medium">Fitted</th>
+                <th className="py-2 px-2 text-right font-medium">R²</th>
+                <th className="py-2 px-2 text-right font-medium">n</th>
+                <th className="py-2 px-2 text-right font-medium">Lag (M)</th>
+                <th className="py-2 pl-2 text-left font-medium">Rationale</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((l, i) => (
+                <tr key={i} className="border-b border-border/40">
+                  <td className="py-1.5 pr-3 text-xs">
+                    <span className="font-medium">{l.driver_code}</span>
+                    <span className="mx-1 text-muted-foreground">→</span>
+                    <span title={l.micro_name}>{l.micro_slug}</span>
+                  </td>
+                  <td className="px-2 py-1.5 text-[11px] text-muted-foreground">
+                    {l.business_line ?? "—"}
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">
+                    {l.elasticity_curated.toFixed(2)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">
+                    {l.elasticity_fitted != null ? l.elasticity_fitted.toFixed(2) : "—"}
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">
+                    {l.fit_r2 != null ? l.fit_r2.toFixed(2) : "—"}
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">
+                    {l.fit_sample_n ?? "—"}
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{l.lag_months}</td>
+                  <td className="py-1.5 pl-2 max-w-md text-[11px] text-muted-foreground">
+                    {l.rationale.split("\n")[0]}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -837,20 +954,24 @@ function ElasticityPanel() {
 // ---------------------------------------------------------------------------
 
 function NarrativePanel() {
-  const result = useMacroShockStore((s) => s.result);
-  if (!result?.narrative) return null;
-  let parsed: NarrativeBlock | null = null;
+  const result = useMacroShockStore((s) => s.result)
+  if (!result?.narrative) return null
+  let parsed: NarrativeBlock | null = null
   try {
-    parsed = JSON.parse(result.narrative);
+    parsed = JSON.parse(result.narrative)
   } catch {
-    return null;
+    return null
   }
-  if (!parsed) return null;
+  if (!parsed) return null
 
   return (
     <Card padding="md" className="border-l-4 border-l-primary">
-      <CardHeader className="flex items-center gap-2">
-        <MessageSquare className="h-4 w-4" /> CRO narrative — generated from this run
+      <CardHeader>
+        <SectionMarker
+          number="S4"
+          title="CRO Narrative — generated from this run"
+          icon={<MessageSquare className="h-4 w-4" />}
+        />
       </CardHeader>
       <div className="space-y-3 text-sm">
         <p className="text-base font-semibold leading-snug">{parsed.headline}</p>
@@ -886,7 +1007,7 @@ function NarrativePanel() {
         )}
       </div>
     </Card>
-  );
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -894,21 +1015,21 @@ function NarrativePanel() {
 // ---------------------------------------------------------------------------
 
 interface FlowNode {
-  key: string;        // unique within the column
-  name: string;       // display label
-  delta_pct: number | null;
-  kri_status: string | null;
-  group?: string;     // sub-grouping (insurance category)
+  key: string        // unique within the column
+  name: string       // display label
+  delta_pct: number | null
+  kri_status: string | null
+  group?: string     // sub-grouping (insurance category)
 }
 
 interface FlowEdge {
-  sourceKey: string;
-  targetKey: string;
-  magnitude: number;  // |contribution|
-  elasticity: number;
-  lag_months: number;
-  rationale?: string | null;
-  signPositive: boolean; // direction of source delta — used for colour
+  sourceKey: string
+  targetKey: string
+  magnitude: number  // |contribution|
+  elasticity: number
+  lag_months: number
+  rationale?: string | null
+  signPositive: boolean // direction of source delta — used for colour
 }
 
 const MICRO_NAME_MAP: Record<string, string> = {
@@ -925,7 +1046,7 @@ const MICRO_NAME_MAP: Record<string, string> = {
   life_lapse_rate: "Life Lapse Rate",
   investment_portfolio_yield: "Investment Yield",
   operating_expense_ratio: "OPEX Ratio",
-};
+}
 
 const MACRO_NAME_MAP: Record<string, string> = {
   brent_crude: "Brent Crude",
@@ -939,7 +1060,7 @@ const MACRO_NAME_MAP: Record<string, string> = {
   jse_insurance: "JSE Insurance",
   sa_unemployment: "SA Unemployment",
   sa_fuel_pump_price: "Fuel Pump Price",
-};
+}
 
 const CATEGORY_ORDER = [
   "short_term_motor",
@@ -947,7 +1068,7 @@ const CATEGORY_ORDER = [
   "life",
   "investments",
   "cross_cutting",
-];
+]
 
 // Each macro is permanently assigned to one of 4 themed columns.
 // This respects the actual causal hierarchy:
@@ -967,68 +1088,68 @@ const MACRO_COLUMN_INDEX: Record<string, number> = {
   sa_10y_bond_yield: 2,
   jse_allshare: 2,
   jse_insurance: 2,
-};
+}
 
 const COLUMN_META = [
   { title: "Trigger", hint: "Apex shock" },
   { title: "Global Markets", hint: "Worldwide transmission" },
   { title: "SA Macro", hint: "Real economy + financial" },
-  { title: "ABSA Insurance KRIs", hint: "Downstream impact" },
-];
+  { title: "Downstream KRIs", hint: "Downstream impact" },
+]
 
 // ---------------------------------------------------------------------------
-// Phase 2 v3 — Impact Analysis (the "what broke and why" view)
+// Phase 2 v3 — Impact Analysis (col 3 = Downstream KRIs grouped by business line)
 // ---------------------------------------------------------------------------
 
-const KRI_ORDER: Record<string, number> = { red: 0, amber: 1, green: 2, unknown: 3 };
+const KRI_ORDER: Record<string, number> = { red: 0, amber: 1, green: 2, unknown: 3 }
 
 function ImpactAnalysisView() {
-  const result = useMacroShockStore((s) => s.result);
-  const variables = useMacroShockStore((s) => s.variables);
-  const micros = useMacroShockStore((s) => s.micros);
-  const [openSlug, setOpenSlug] = useState<string | null>(null);
+  const result = useMacroShockStore((s) => s.result)
+  const variables = useMacroShockStore((s) => s.variables)
+  const micros = useMacroShockStore((s) => s.micros)
+  const [openSlug, setOpenSlug] = useState<string | null>(null)
 
   const microMeta = useMemo(() => {
-    const m: Record<string, InsuranceMicroVariable> = {};
-    micros.forEach((mi) => (m[mi.slug] = mi));
-    return m;
-  }, [micros]);
+    const m: Record<string, InsuranceMicroVariable> = {}
+    micros.forEach((mi) => (m[mi.slug] = mi))
+    return m
+  }, [micros])
 
   const macroMeta = useMemo(() => {
-    const m: Record<string, MacroVariable> = {};
-    variables.forEach((v) => (m[v.code] = v));
-    return m;
-  }, [variables]);
+    const m: Record<string, MacroVariable> = {}
+    variables.forEach((v) => (m[v.code] = v))
+    return m
+  }, [variables])
 
-  if (!result) return null;
+  if (!result) return null
 
   // Build the breached/affected list, sorted red→amber→green by abs(delta)
   const rows = Object.entries(result.micro_results_json)
     .map(([slug, points]) => {
-      const last = points[points.length - 1];
-      return { slug, last, meta: microMeta[slug] };
+      const last = points[points.length - 1]
+      return { slug, last, meta: microMeta[slug] }
     })
     .sort((a, b) => {
-      const ra = KRI_ORDER[a.last.kri_status ?? "unknown"];
-      const rb = KRI_ORDER[b.last.kri_status ?? "unknown"];
-      if (ra !== rb) return ra - rb;
-      return Math.abs(b.last.delta_pct) - Math.abs(a.last.delta_pct);
-    });
+      const ra = KRI_ORDER[a.last.kri_status ?? "unknown"]
+      const rb = KRI_ORDER[b.last.kri_status ?? "unknown"]
+      if (ra !== rb) return ra - rb
+      return Math.abs(b.last.delta_pct) - Math.abs(a.last.delta_pct)
+    })
 
   // Auto-open the worst KRI on first render after a run
   useEffect(() => {
     if (rows.length > 0 && openSlug === null) {
       const firstWorst = rows.find(
         (r) => r.last.kri_status === "red" || r.last.kri_status === "amber"
-      );
-      if (firstWorst) setOpenSlug(firstWorst.slug);
+      )
+      if (firstWorst) setOpenSlug(firstWorst.slug)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result?.id]);
+  }, [result?.id])
 
   const breachedCount = rows.filter(
     (r) => r.last.kri_status === "red" || r.last.kri_status === "amber"
-  ).length;
+  ).length
 
   return (
     <div className="space-y-2">
@@ -1051,7 +1172,7 @@ function ImpactAnalysisView() {
         ))}
       </div>
     </div>
-  );
+  )
 }
 
 function ImpactRow({
@@ -1063,23 +1184,23 @@ function ImpactRow({
   macroMeta,
   microMeta,
 }: {
-  slug: string;
-  last: PeriodPoint;
-  meta?: InsuranceMicroVariable;
-  open: boolean;
-  onToggle: () => void;
-  macroMeta: Record<string, MacroVariable>;
-  microMeta: Record<string, InsuranceMicroVariable>;
+  slug: string
+  last: PeriodPoint
+  meta?: InsuranceMicroVariable
+  open: boolean
+  onToggle: () => void
+  macroMeta: Record<string, MacroVariable>
+  microMeta: Record<string, InsuranceMicroVariable>
 }) {
-  const kri = last.kri_status ?? "unknown";
+  const kri = last.kri_status ?? "unknown"
   const accent =
     kri === "red"
       ? "border-l-red-500"
       : kri === "amber"
-      ? "border-l-amber-500"
-      : kri === "green"
-      ? "border-l-emerald-500"
-      : "border-l-muted-foreground/30";
+        ? "border-l-amber-500"
+        : kri === "green"
+          ? "border-l-emerald-500"
+          : "border-l-muted-foreground/30"
 
   return (
     <div className={cn("rounded-md border border-l-4 bg-card", accent)}>
@@ -1130,18 +1251,18 @@ function ImpactRow({
         </div>
       )}
     </div>
-  );
+  )
 }
 
 interface TraceLayer {
-  level: number;
+  level: number
   nodes: Array<{
-    key: string;
-    label: string;
-    delta_pct: number | null;
-    kri_status: string | null;
-    isMacro: boolean;
-  }>;
+    key: string
+    label: string
+    delta_pct: number | null
+    kri_status: string | null
+    isMacro: boolean
+  }>
 }
 
 function TraceMiniGraph({
@@ -1149,115 +1270,115 @@ function TraceMiniGraph({
   macroMeta,
   microMeta,
 }: {
-  target: string;
-  macroMeta: Record<string, MacroVariable>;
-  microMeta: Record<string, InsuranceMicroVariable>;
+  target: string
+  macroMeta: Record<string, MacroVariable>
+  microMeta: Record<string, InsuranceMicroVariable>
 }) {
-  const fetchTrace = useMacroShockStore((s) => s.fetchTrace);
-  const [trace, setTrace] = useState<SankeyData | null>(null);
-  const [loading, setLoading] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const fetchTrace = useMacroShockStore((s) => s.fetchTrace)
+  const [trace, setTrace] = useState<SankeyData | null>(null)
+  const [loading, setLoading] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const [edgePaths, setEdgePaths] = useState<
     Array<{ d: string; width: number; color: string; label: string; midX: number; midY: number }>
-  >([]);
+  >([])
 
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
+    let cancelled = false
+    setLoading(true)
     fetchTrace(target).then((data) => {
       if (!cancelled) {
-        setTrace(data);
-        setLoading(false);
+        setTrace(data)
+        setLoading(false)
       }
-    });
+    })
     return () => {
-      cancelled = true;
-    };
-  }, [target, fetchTrace]);
+      cancelled = true
+    }
+  }, [target, fetchTrace])
 
   // Compute layered layout from the trace subgraph
   const layers: TraceLayer[] = useMemo(() => {
-    if (!trace) return [];
-    const targetIdx = trace.nodes.findIndex((n) => n.name === target);
-    if (targetIdx < 0) return [];
+    if (!trace) return []
+    const targetIdx = trace.nodes.findIndex((n) => n.name === target)
+    if (targetIdx < 0) return []
 
     // BFS backwards to assign levels (target = max level)
-    const incomingByIdx = new Map<number, number[]>();
+    const incomingByIdx = new Map<number, number[]>()
     trace.links.forEach((l) => {
-      const arr = incomingByIdx.get(l.target) ?? [];
-      arr.push(l.source);
-      incomingByIdx.set(l.target, arr);
-    });
+      const arr = incomingByIdx.get(l.target) ?? []
+      arr.push(l.source)
+      incomingByIdx.set(l.target, arr)
+    })
 
-    const level = new Map<number, number>();
-    level.set(targetIdx, 0);
-    const queue = [targetIdx];
+    const level = new Map<number, number>()
+    level.set(targetIdx, 0)
+    const queue = [targetIdx]
     while (queue.length) {
-      const cur = queue.shift()!;
+      const cur = queue.shift()!
       const curLvl = level.get(cur)!;
       (incomingByIdx.get(cur) ?? []).forEach((parent) => {
-        const newLvl = curLvl + 1;
+        const newLvl = curLvl + 1
         if (!level.has(parent) || level.get(parent)! < newLvl) {
-          level.set(parent, newLvl);
-          queue.push(parent);
+          level.set(parent, newLvl)
+          queue.push(parent)
         }
-      });
+      })
     }
 
     // Group by level (target is rightmost = level 0; roots are leftmost = max level)
-    const maxLvl = Math.max(...Array.from(level.values()));
-    const out: TraceLayer[] = [];
+    const maxLvl = Math.max(...Array.from(level.values()))
+    const out: TraceLayer[] = []
     for (let l = maxLvl; l >= 0; l--) {
       const nodesAtLevel = Array.from(level.entries())
         .filter(([_, v]) => v === l)
         .map(([idx]) => {
-          const n = trace.nodes[idx];
-          const isMacro = n.tier !== 3;
+          const n = trace.nodes[idx]
+          const isMacro = n.tier !== 3
           const label = isMacro
             ? MACRO_NAME_MAP[n.name] ?? n.name
-            : MICRO_NAME_MAP[n.name] ?? n.name;
+            : MICRO_NAME_MAP[n.name] ?? n.name
           return {
             key: n.name,
             label,
             delta_pct: n.delta_pct,
             kri_status: n.kri_status,
             isMacro,
-          };
+          }
         })
-        .sort((a, b) => Math.abs(b.delta_pct ?? 0) - Math.abs(a.delta_pct ?? 0));
-      if (nodesAtLevel.length > 0) out.push({ level: maxLvl - l, nodes: nodesAtLevel });
+        .sort((a, b) => Math.abs(b.delta_pct ?? 0) - Math.abs(a.delta_pct ?? 0))
+      if (nodesAtLevel.length > 0) out.push({ level: maxLvl - l, nodes: nodesAtLevel })
     }
-    return out;
-  }, [trace, target]);
+    return out
+  }, [trace, target])
 
   useLayoutEffect(() => {
-    if (!trace || layers.length === 0) return;
-    const container = containerRef.current;
-    if (!container) return;
+    if (!trace || layers.length === 0) return
+    const container = containerRef.current
+    if (!container) return
 
     const compute = () => {
-      const containerBox = container.getBoundingClientRect();
-      const paths: typeof edgePaths = [];
+      const containerBox = container.getBoundingClientRect()
+      const paths: typeof edgePaths = []
       trace.links.forEach((l) => {
-        const sName = trace.nodes[l.source]?.name;
-        const tName = trace.nodes[l.target]?.name;
-        if (!sName || !tName) return;
-        const sEl = cardRefs.current.get(sName);
-        const tEl = cardRefs.current.get(tName);
-        if (!sEl || !tEl) return;
-        const sb = sEl.getBoundingClientRect();
-        const tb = tEl.getBoundingClientRect();
-        const x1 = sb.right - containerBox.left;
-        const y1 = sb.top + sb.height / 2 - containerBox.top;
-        const x2 = tb.left - containerBox.left;
-        const y2 = tb.top + tb.height / 2 - containerBox.top;
-        const cx = (x1 + x2) / 2;
-        const d = `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`;
-        const width = 1.5 + Math.min(l.value / 5, 6);
+        const sName = trace.nodes[l.source]?.name
+        const tName = trace.nodes[l.target]?.name
+        if (!sName || !tName) return
+        const sEl = cardRefs.current.get(sName)
+        const tEl = cardRefs.current.get(tName)
+        if (!sEl || !tEl) return
+        const sb = sEl.getBoundingClientRect()
+        const tb = tEl.getBoundingClientRect()
+        const x1 = sb.right - containerBox.left
+        const y1 = sb.top + sb.height / 2 - containerBox.top
+        const x2 = tb.left - containerBox.left
+        const y2 = tb.top + tb.height / 2 - containerBox.top
+        const cx = (x1 + x2) / 2
+        const d = `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`
+        const width = 1.5 + Math.min(l.value / 5, 6)
         // determine sign: source delta * elasticity
-        const srcDelta = trace.nodes[l.source]?.delta_pct ?? 0;
-        const positive = srcDelta * l.elasticity > 0;
+        const srcDelta = trace.nodes[l.source]?.delta_pct ?? 0
+        const positive = srcDelta * l.elasticity > 0
         paths.push({
           d,
           width,
@@ -1265,31 +1386,31 @@ function TraceMiniGraph({
           label: `×${l.elasticity}${l.lag_months > 0 ? ` lag ${l.lag_months}M` : ""}`,
           midX: cx,
           midY: (y1 + y2) / 2,
-        });
-      });
-      setEdgePaths(paths);
-    };
-    compute();
-    const ro = new ResizeObserver(compute);
-    ro.observe(container);
-    return () => ro.disconnect();
-  }, [trace, layers]);
+        })
+      })
+      setEdgePaths(paths)
+    }
+    compute()
+    const ro = new ResizeObserver(compute)
+    ro.observe(container)
+    return () => ro.disconnect()
+  }, [trace, layers])
 
   if (loading) {
-    return <div className="text-xs text-muted-foreground">Loading trace…</div>;
+    return <div className="text-xs text-muted-foreground">Loading trace…</div>
   }
   if (!trace || layers.length === 0) {
     return (
       <div className="text-xs text-muted-foreground">
         No upstream cause traced (no shock material enough to flow to this KRI).
       </div>
-    );
+    )
   }
 
-  const targetMeta = microMeta[target];
+  const targetMeta = microMeta[target]
 
   // Compute top-2 direct contributors for the summary line
-  const targetIdx = trace.nodes.findIndex((n) => n.name === target);
+  const targetIdx = trace.nodes.findIndex((n) => n.name === target)
   const directContribs = trace.links
     .filter((l) => l.target === targetIdx)
     .map((l) => ({
@@ -1297,8 +1418,8 @@ function TraceMiniGraph({
       contribution: l.value,
       elasticity: l.elasticity,
     }))
-    .sort((a, b) => b.contribution - a.contribution);
-  const totalContrib = directContribs.reduce((sum, c) => sum + c.contribution, 0);
+    .sort((a, b) => b.contribution - a.contribution)
+  const totalContrib = directContribs.reduce((sum, c) => sum + c.contribution, 0)
 
   return (
     <div ref={containerRef} className="relative">
@@ -1336,9 +1457,8 @@ function TraceMiniGraph({
               strokeWidth={p.width}
               strokeOpacity={0.85}
               fill="none"
-              markerEnd={`url(#${
-                p.color === "#ef4444" ? `arrow-red-${target}` : `arrow-green-${target}`
-              })`}
+              markerEnd={`url(#${p.color === "#ef4444" ? `arrow-red-${target}` : `arrow-green-${target}`
+                })`}
             />
             <rect
               x={p.midX - 32}
@@ -1375,16 +1495,16 @@ function TraceMiniGraph({
               {li === 0
                 ? "Root cause"
                 : li === layers.length - 1
-                ? "Outcome"
-                : `Step ${li}`}
+                  ? "Outcome"
+                  : `Step ${li}`}
             </div>
             <div className="space-y-1.5">
               {layer.nodes.map((n) => (
                 <div
                   key={n.key}
                   ref={(el) => {
-                    if (el) cardRefs.current.set(n.key, el);
-                    else cardRefs.current.delete(n.key);
+                    if (el) cardRefs.current.set(n.key, el)
+                    else cardRefs.current.delete(n.key)
                   }}
                   className={cn(
                     "rounded border bg-background px-2 py-1 text-xs",
@@ -1419,11 +1539,11 @@ function TraceMiniGraph({
         <div className="mt-3 rounded-md border border-border bg-card px-3 py-2 text-[11px]">
           <span className="font-semibold">Top driver: </span>
           {directContribs.slice(0, 2).map((c, i) => {
-            const pct = ((c.contribution / totalContrib) * 100).toFixed(0);
+            const pct = ((c.contribution / totalContrib) * 100).toFixed(0)
             const name =
               MACRO_NAME_MAP[c.sourceName] ??
               MICRO_NAME_MAP[c.sourceName] ??
-              c.sourceName;
+              c.sourceName
             return (
               <span key={i}>
                 <span className="font-medium">{name}</span>{" "}
@@ -1432,12 +1552,12 @@ function TraceMiniGraph({
                 </span>
                 {i < Math.min(directContribs.length, 2) - 1 ? ", then " : "."}
               </span>
-            );
+            )
           })}
         </div>
       )}
     </div>
-  );
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -1445,24 +1565,28 @@ function TraceMiniGraph({
 // ---------------------------------------------------------------------------
 
 function CascadeViewPanel() {
-  const [mode, setMode] = useState<"impact" | "flow">("impact");
-  const result = useMacroShockStore((s) => s.result);
-  if (!result) return null;
+  const [mode, setMode] = useState<"impact" | "flow">("impact")
+  const result = useMacroShockStore((s) => s.result)
+  if (!result) return null
 
   return (
     <Card padding="md">
       <div className="mb-3 flex items-center justify-between">
-        <CardHeader className="mb-0 flex items-center gap-2">
-          {mode === "impact" ? (
-            <>
-              <Target className="h-4 w-4" /> Impact analysis — what broke and why
-            </>
-          ) : (
-            <>
-              <Network className="h-4 w-4" /> Cascade flow — full causal graph
-            </>
-          )}
-        </CardHeader>
+        <SectionMarker
+          number="S3.1"
+          title={
+            mode === "impact"
+              ? "Impact Analysis"
+              : "Impact Analysis — Cascade Flow"
+          }
+          icon={
+            mode === "impact" ? (
+              <Target className="h-4 w-4" />
+            ) : (
+              <Network className="h-4 w-4" />
+            )
+          }
+        />
         <div className="flex rounded-md border border-border overflow-hidden">
           <button
             onClick={() => setMode("impact")}
@@ -1490,19 +1614,19 @@ function CascadeViewPanel() {
       </div>
       {mode === "impact" ? <ImpactAnalysisView /> : <CascadeFlowChartBody />}
     </Card>
-  );
+  )
 }
 
 function CascadeFlowChartBody() {
-  const sankey = useMacroShockStore((s) => s.sankey);
-  const micros = useMacroShockStore((s) => s.micros);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const sankey = useMacroShockStore((s) => s.sankey)
+  const micros = useMacroShockStore((s) => s.micros)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const [edgePaths, setEdgePaths] = useState<
     Array<{ d: string; width: number; opacity: number; positive: boolean; edge: FlowEdge }>
-  >([]);
-  const [focusKey, setFocusKey] = useState<string | null>(null);
-  const [hoverEdge, setHoverEdge] = useState<FlowEdge | null>(null);
+  >([])
+  const [focusKey, setFocusKey] = useState<string | null>(null)
+  const [hoverEdge, setHoverEdge] = useState<FlowEdge | null>(null)
 
   const { columns, edges, maxMagnitude, descendantsByKey } = useMemo(() => {
     if (!sankey) {
@@ -1511,40 +1635,40 @@ function CascadeFlowChartBody() {
         edges: [] as FlowEdge[],
         maxMagnitude: 0,
         descendantsByKey: new Map<string, Set<string>>(),
-      };
+      }
     }
 
-    const microCatBySlug = new Map<string, string>();
-    micros.forEach((m) => microCatBySlug.set(m.slug, m.category ?? "cross_cutting"));
+    const microCatBySlug = new Map<string, string>()
+    micros.forEach((m) => microCatBySlug.set(m.slug, m.category ?? "cross_cutting"))
 
     // Bucket every node into one of 4 themed columns
-    const cols: FlowNode[][] = [[], [], [], []];
+    const cols: FlowNode[][] = [[], [], [], []]
     sankey.nodes.forEach((n) => {
       const node: FlowNode = {
         key: n.name,
         name: n.tier === 3 ? MICRO_NAME_MAP[n.name] ?? n.name : MACRO_NAME_MAP[n.name] ?? n.name,
         delta_pct: n.delta_pct,
         kri_status: n.kri_status,
-      };
-      if (n.tier === 3) {
-        node.group = microCatBySlug.get(n.name) ?? "cross_cutting";
-        cols[3].push(node);
-      } else {
-        const idx = MACRO_COLUMN_INDEX[n.name] ?? 1;
-        cols[idx].push(node);
       }
-    });
+      if (n.tier === 3) {
+        node.group = microCatBySlug.get(n.name) ?? "cross_cutting"
+        cols[3].push(node)
+      } else {
+        const idx = MACRO_COLUMN_INDEX[n.name] ?? 1
+        cols[idx].push(node)
+      }
+    })
 
     const sortByMag = (a: FlowNode, b: FlowNode) =>
-      Math.abs(b.delta_pct ?? 0) - Math.abs(a.delta_pct ?? 0);
-    cols.forEach((c) => c.sort(sortByMag));
+      Math.abs(b.delta_pct ?? 0) - Math.abs(a.delta_pct ?? 0)
+    cols.forEach((c) => c.sort(sortByMag))
 
     // Build edges (key-based)
     const flowEdges: FlowEdge[] = sankey.links.map((l) => {
-      const src = sankey.nodes[l.source];
-      const tgt = sankey.nodes[l.target];
-      const driverDelta = src?.delta_pct ?? 0;
-      const sign = driverDelta * l.elasticity > 0;
+      const src = sankey.nodes[l.source]
+      const tgt = sankey.nodes[l.target]
+      const driverDelta = src?.delta_pct ?? 0
+      const sign = driverDelta * l.elasticity > 0
       return {
         sourceKey: src.name,
         targetKey: tgt.name,
@@ -1553,113 +1677,113 @@ function CascadeFlowChartBody() {
         lag_months: l.lag_months,
         rationale: l.rationale,
         signPositive: sign,
-      };
-    });
-    const maxMag = Math.max(0.01, ...flowEdges.map((e) => e.magnitude));
+      }
+    })
+    const maxMag = Math.max(0.01, ...flowEdges.map((e) => e.magnitude))
 
     // Forward adjacency for BFS-descendants on click
-    const adj = new Map<string, string[]>();
+    const adj = new Map<string, string[]>()
     flowEdges.forEach((e) => {
-      const arr = adj.get(e.sourceKey) ?? [];
-      arr.push(e.targetKey);
-      adj.set(e.sourceKey, arr);
-    });
+      const arr = adj.get(e.sourceKey) ?? []
+      arr.push(e.targetKey)
+      adj.set(e.sourceKey, arr)
+    })
 
-    const descendants = new Map<string, Set<string>>();
+    const descendants = new Map<string, Set<string>>()
     sankey.nodes.forEach((n) => {
-      const visited = new Set<string>([n.name]);
-      const queue = [n.name];
+      const visited = new Set<string>([n.name])
+      const queue = [n.name]
       while (queue.length) {
         const k = queue.shift()!;
         (adj.get(k) ?? []).forEach((child) => {
           if (!visited.has(child)) {
-            visited.add(child);
-            queue.push(child);
+            visited.add(child)
+            queue.push(child)
           }
-        });
+        })
       }
-      descendants.set(n.name, visited);
-    });
+      descendants.set(n.name, visited)
+    })
 
-    return { columns: cols, edges: flowEdges, maxMagnitude: maxMag, descendantsByKey: descendants };
-  }, [sankey, micros]);
+    return { columns: cols, edges: flowEdges, maxMagnitude: maxMag, descendantsByKey: descendants }
+  }, [sankey, micros])
 
   // Recompute SVG paths after layout
   useLayoutEffect(() => {
-    if (!sankey) return;
-    const container = containerRef.current;
-    if (!container) return;
+    if (!sankey) return
+    const container = containerRef.current
+    if (!container) return
 
     const compute = () => {
-      const containerBox = container.getBoundingClientRect();
-      const paths: typeof edgePaths = [];
+      const containerBox = container.getBoundingClientRect()
+      const paths: typeof edgePaths = []
 
       edges.forEach((edge) => {
-        const sourceEl = cardRefs.current.get(edge.sourceKey);
-        const targetEl = cardRefs.current.get(edge.targetKey);
-        if (!sourceEl || !targetEl) return;
-        const sb = sourceEl.getBoundingClientRect();
-        const tb = targetEl.getBoundingClientRect();
-        const x1 = sb.right - containerBox.left;
-        const y1 = sb.top + sb.height / 2 - containerBox.top;
-        const x2 = tb.left - containerBox.left;
-        const y2 = tb.top + tb.height / 2 - containerBox.top;
-        const cx = (x1 + x2) / 2;
-        const d = `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`;
-        const width = 1 + (edge.magnitude / maxMagnitude) * 8;
-        const opacity = 0.25 + (edge.magnitude / maxMagnitude) * 0.55;
-        paths.push({ d, width, opacity, positive: edge.signPositive, edge });
-      });
+        const sourceEl = cardRefs.current.get(edge.sourceKey)
+        const targetEl = cardRefs.current.get(edge.targetKey)
+        if (!sourceEl || !targetEl) return
+        const sb = sourceEl.getBoundingClientRect()
+        const tb = targetEl.getBoundingClientRect()
+        const x1 = sb.right - containerBox.left
+        const y1 = sb.top + sb.height / 2 - containerBox.top
+        const x2 = tb.left - containerBox.left
+        const y2 = tb.top + tb.height / 2 - containerBox.top
+        const cx = (x1 + x2) / 2
+        const d = `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`
+        const width = 1 + (edge.magnitude / maxMagnitude) * 8
+        const opacity = 0.25 + (edge.magnitude / maxMagnitude) * 0.55
+        paths.push({ d, width, opacity, positive: edge.signPositive, edge })
+      })
 
-      setEdgePaths(paths);
-    };
+      setEdgePaths(paths)
+    }
 
-    compute();
-    const ro = new ResizeObserver(compute);
-    ro.observe(container);
-    window.addEventListener("scroll", compute, true);
+    compute()
+    const ro = new ResizeObserver(compute)
+    ro.observe(container)
+    window.addEventListener("scroll", compute, true)
     return () => {
-      ro.disconnect();
-      window.removeEventListener("scroll", compute, true);
-    };
-  }, [sankey, edges, maxMagnitude]);
+      ro.disconnect()
+      window.removeEventListener("scroll", compute, true)
+    }
+  }, [sankey, edges, maxMagnitude])
 
   // ESC key clears focus — hook must be called unconditionally
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setFocusKey(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+      if (e.key === "Escape") setFocusKey(null)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
 
   // Hide empty columns from layout
   const visibleCols = columns
     .map((nodes, i) => ({ nodes, meta: COLUMN_META[i], idx: i }))
-    .filter((c) => c.nodes.length > 0);
+    .filter((c) => c.nodes.length > 0)
 
-  if (!sankey || visibleCols.length === 0) return null;
+  if (!sankey || visibleCols.length === 0) return null
 
   // Focus subset = focused node + its descendants (BFS through real edges)
-  const focusSet = focusKey ? descendantsByKey.get(focusKey) ?? null : null;
+  const focusSet = focusKey ? descendantsByKey.get(focusKey) ?? null : null
 
   const isInFocus = (k: string) => {
-    if (!focusSet) return true;
-    return focusSet.has(k);
-  };
+    if (!focusSet) return true
+    return focusSet.has(k)
+  }
 
   const isEdgeInFocus = (e: FlowEdge) => {
-    if (!focusSet) return true;
-    return focusSet.has(e.sourceKey) && focusSet.has(e.targetKey);
-  };
+    if (!focusSet) return true
+    return focusSet.has(e.sourceKey) && focusSet.has(e.targetKey)
+  }
 
   const onCardClick = (k: string) => {
-    setFocusKey((cur) => (cur === k ? null : k));
-  };
+    setFocusKey((cur) => (cur === k ? null : k))
+  }
 
   const focusedNodeName = focusKey
     ? MACRO_NAME_MAP[focusKey] ?? MICRO_NAME_MAP[focusKey] ?? focusKey
-    : null;
+    : null
 
   return (
     <div>
@@ -1686,7 +1810,7 @@ function CascadeFlowChartBody() {
         className="relative"
         onClick={(e) => {
           if ((e.target as HTMLElement).closest("[data-flow-card]") == null) {
-            setFocusKey(null);
+            setFocusKey(null)
           }
         }}
       >
@@ -1696,12 +1820,12 @@ function CascadeFlowChartBody() {
           style={{ zIndex: 0 }}
         >
           {edgePaths.map((p, i) => {
-            const inFocus = isEdgeInFocus(p.edge);
+            const inFocus = isEdgeInFocus(p.edge)
             const eff = focusSet
               ? inFocus
                 ? Math.max(p.opacity, 0.7)
                 : 0.04
-              : p.opacity * 0.55;
+              : p.opacity * 0.55
             return (
               <path
                 key={i}
@@ -1714,7 +1838,7 @@ function CascadeFlowChartBody() {
                 onMouseEnter={() => setHoverEdge(p.edge)}
                 onMouseLeave={() => setHoverEdge(null)}
               />
-            );
+            )
           })}
         </svg>
 
@@ -1729,46 +1853,46 @@ function CascadeFlowChartBody() {
             <div key={`col-${col.idx}`} className="space-y-2">
               {col.idx === 3
                 ? CATEGORY_ORDER.flatMap((cat) => {
-                    const arr = col.nodes.filter((n) => n.group === cat);
-                    if (arr.length === 0) return [];
-                    return [
-                      <div key={`subhdr-${cat}`}>
-                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                          {CATEGORY_LABELS[cat] ?? cat}
-                        </div>
-                        <div className="space-y-2">
-                          {arr.map((n) => (
-                            <FlowCard
-                              key={n.key}
-                              node={n}
-                              refSetter={(el) => {
-                                if (el) cardRefs.current.set(n.key, el);
-                                else cardRefs.current.delete(n.key);
-                              }}
-                              onClick={onCardClick}
-                              dimmed={!isInFocus(n.key)}
-                              focused={focusKey === n.key}
-                              tier={3}
-                            />
-                          ))}
-                        </div>
-                      </div>,
-                    ];
-                  })
+                  const arr = col.nodes.filter((n) => n.group === cat)
+                  if (arr.length === 0) return []
+                  return [
+                    <div key={`subhdr-${cat}`}>
+                      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        {CATEGORY_LABELS[cat] ?? cat}
+                      </div>
+                      <div className="space-y-2">
+                        {arr.map((n) => (
+                          <FlowCard
+                            key={n.key}
+                            node={n}
+                            refSetter={(el) => {
+                              if (el) cardRefs.current.set(n.key, el)
+                              else cardRefs.current.delete(n.key)
+                            }}
+                            onClick={onCardClick}
+                            dimmed={!isInFocus(n.key)}
+                            focused={focusKey === n.key}
+                            tier={3}
+                          />
+                        ))}
+                      </div>
+                    </div>,
+                  ]
+                })
                 : col.nodes.map((n) => (
-                    <FlowCard
-                      key={n.key}
-                      node={n}
-                      refSetter={(el) => {
-                        if (el) cardRefs.current.set(n.key, el);
-                        else cardRefs.current.delete(n.key);
-                      }}
-                      onClick={onCardClick}
-                      dimmed={!isInFocus(n.key)}
-                      focused={focusKey === n.key}
-                      tier={col.idx === 0 ? 0 : col.idx === 1 ? 1 : 2}
-                    />
-                  ))}
+                  <FlowCard
+                    key={n.key}
+                    node={n}
+                    refSetter={(el) => {
+                      if (el) cardRefs.current.set(n.key, el)
+                      else cardRefs.current.delete(n.key)
+                    }}
+                    onClick={onCardClick}
+                    dimmed={!isInFocus(n.key)}
+                    focused={focusKey === n.key}
+                    tier={col.idx === 0 ? 0 : col.idx === 1 ? 1 : 2}
+                  />
+                ))}
             </div>
           ))}
         </div>
@@ -1798,7 +1922,7 @@ function CascadeFlowChartBody() {
         )}
       </div>
     </div>
-  );
+  )
 }
 
 function ColumnHeader({ label, hint }: { label: string; hint: string }) {
@@ -1807,7 +1931,7 @@ function ColumnHeader({ label, hint }: { label: string; hint: string }) {
       <div className="text-xs font-semibold">{label}</div>
       <div className="text-[10px] text-muted-foreground">{hint}</div>
     </div>
-  );
+  )
 }
 
 function FlowCard({
@@ -1818,36 +1942,36 @@ function FlowCard({
   focused,
   tier,
 }: {
-  node: FlowNode;
-  refSetter: (el: HTMLDivElement | null) => void;
-  onClick: (k: string) => void;
-  dimmed: boolean;
-  focused: boolean;
-  tier: number;
+  node: FlowNode
+  refSetter: (el: HTMLDivElement | null) => void
+  onClick: (k: string) => void
+  dimmed: boolean
+  focused: boolean
+  tier: number
 }) {
-  const tone = node.delta_pct == null ? "" : deltaTone(node.delta_pct);
+  const tone = node.delta_pct == null ? "" : deltaTone(node.delta_pct)
   const accent =
     node.kri_status === "red"
       ? "border-l-red-500"
       : node.kri_status === "amber"
-      ? "border-l-amber-500"
-      : node.kri_status === "green"
-      ? "border-l-emerald-500"
-      : tier === 0
-      ? "border-l-primary"
-      : tier === 1
-      ? "border-l-indigo-400"
-      : tier === 2
-      ? "border-l-purple-400"
-      : "border-l-muted-foreground/40";
+        ? "border-l-amber-500"
+        : node.kri_status === "green"
+          ? "border-l-emerald-500"
+          : tier === 0
+            ? "border-l-primary"
+            : tier === 1
+              ? "border-l-indigo-400"
+              : tier === 2
+                ? "border-l-purple-400"
+                : "border-l-muted-foreground/40"
 
   return (
     <div
       ref={refSetter}
       data-flow-card
       onClick={(e) => {
-        e.stopPropagation();
-        onClick(node.key);
+        e.stopPropagation()
+        onClick(node.key)
       }}
       className={cn(
         "cursor-pointer rounded-md border border-l-4 bg-card px-2.5 py-1.5 text-xs transition-all hover:shadow-sm",
@@ -1877,256 +2001,9 @@ function FlowCard({
         </div>
       )}
     </div>
-  );
+  )
 }
 
-// ---------------------------------------------------------------------------
-// Phase 2 — Run history panel
-// ---------------------------------------------------------------------------
-
-function RunHistoryPanel() {
-  const {
-    runs,
-    fetchRuns,
-    loadRun,
-    compareSelection,
-    toggleCompareSelection,
-    fetchCompare,
-  } = useMacroShockStore();
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    fetchRuns();
-  }, [fetchRuns]);
-
-  return (
-    <Card padding="md">
-      <button
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="flex w-full items-center justify-between group"
-      >
-        <div className="flex items-center gap-2">
-          <History className="h-4 w-4 text-muted-foreground" />
-          <span className="text-sm font-semibold text-foreground">Run history</span>
-          <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
-            {runs.length}
-          </span>
-        </div>
-        <ChevronDown
-          className={cn(
-            "h-4 w-4 text-muted-foreground transition-transform duration-200",
-            open && "rotate-180"
-          )}
-        />
-      </button>
-      {open && (
-        <div className="mt-4 space-y-3">
-          {compareSelection.length === 2 && (
-            <div className="flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
-              <span className="text-foreground">
-                <span className="font-medium">2 runs selected</span> · ready to compare
-              </span>
-              <button
-                onClick={fetchCompare}
-                className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-              >
-                Compare →
-              </button>
-            </div>
-          )}
-          <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full text-xs">
-              <thead className="bg-muted/40">
-                <tr className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <th className="w-8 px-2 py-2 text-left"></th>
-                  <th className="px-2 py-2 text-left">Run at</th>
-                  <th className="px-2 py-2 text-right">Horizon</th>
-                  <th className="px-2 py-2 text-right">Shocks</th>
-                  <th className="px-2 py-2 text-right">R · A · G</th>
-                  <th className="px-2 py-2 text-right">Motor CR</th>
-                  <th className="px-2 py-2 text-right">SCR</th>
-                  <th className="px-2 py-2 text-right"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {runs.map((r) => {
-                  const checked = compareSelection.includes(r.id);
-                  return (
-                    <tr
-                      key={r.id}
-                      className="border-t border-border/60 transition-colors hover:bg-accent/30"
-                    >
-                      <td className="px-2 py-1.5">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleCompareSelection(r.id)}
-                          className="accent-primary"
-                        />
-                      </td>
-                      <td className="px-2 py-1.5 text-foreground/80" title={r.run_at}>
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="h-3 w-3 text-muted-foreground/70" />
-                          {new Date(r.run_at).toLocaleString(undefined, {
-                            month: "short",
-                            day: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      </td>
-                      <td className="px-2 py-1.5 text-right font-medium tabular-nums">{r.horizon_months}M</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{r.shock_count}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">
-                        <span className="font-semibold text-red-500">{r.breach_red}</span>
-                        <span className="text-muted-foreground/40"> · </span>
-                        <span className="font-medium text-amber-600 dark:text-amber-400">{r.breach_amber}</span>
-                        <span className="text-muted-foreground/40"> · </span>
-                        <span className="text-emerald-600 dark:text-emerald-400">{r.breach_green}</span>
-                      </td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">
-                        {r.headline_motor_combined != null
-                          ? fmtNumber(r.headline_motor_combined)
-                          : "—"}
-                      </td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">
-                        {r.headline_scr != null ? fmtNumber(r.headline_scr) : "—"}
-                      </td>
-                      <td className="px-2 py-1.5 text-right">
-                        <button
-                          onClick={() => loadRun(r.id)}
-                          className="rounded-md px-2 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
-                        >
-                          Load
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-    </Card>
-  );
-}
-
-function CompareModal() {
-  const { compare, clearCompare } = useMacroShockStore();
-  if (!compare) return null;
-
-  const microKeys = Object.keys(compare.micro_diff).sort((a, b) => {
-    const ad = compare.micro_diff[a].delta_v ?? 0;
-    const bd = compare.micro_diff[b].delta_v ?? 0;
-    return Math.abs(bd) - Math.abs(ad);
-  });
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
-      onClick={clearCompare}
-    >
-      <div
-        className="max-h-[85vh] w-full max-w-4xl overflow-y-auto rounded-lg border border-border bg-card p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-base font-semibold flex items-center gap-2">
-            <GitCompare className="h-4 w-4" /> Compare runs
-          </h3>
-          <button onClick={clearCompare} className="text-muted-foreground hover:text-foreground">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-4 text-xs mb-4">
-          <div className="rounded-md border border-border p-3">
-            <div className="font-semibold text-sm mb-1">Run A</div>
-            <div className="text-muted-foreground">
-              {new Date(compare.run_a.run_at).toLocaleString()} · horizon{" "}
-              {compare.run_a.horizon_months}M
-            </div>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {Object.entries(compare.run_a.shocks_json).map(([k, v]) => (
-                <span key={k} className="rounded-full bg-muted px-1.5 py-0.5 tabular-nums">
-                  {k} {v.delta_pct != null ? fmtDelta(v.delta_pct) : "abs"}
-                </span>
-              ))}
-            </div>
-          </div>
-          <div className="rounded-md border border-border p-3">
-            <div className="font-semibold text-sm mb-1">Run B</div>
-            <div className="text-muted-foreground">
-              {new Date(compare.run_b.run_at).toLocaleString()} · horizon{" "}
-              {compare.run_b.horizon_months}M
-            </div>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {Object.entries(compare.run_b.shocks_json).map(([k, v]) => (
-                <span key={k} className="rounded-full bg-muted px-1.5 py-0.5 tabular-nums">
-                  {k} {v.delta_pct != null ? fmtDelta(v.delta_pct) : "abs"}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="border-b border-border text-muted-foreground">
-              <th className="py-1.5 pr-2 text-left font-medium">Variable</th>
-              <th className="py-1.5 px-2 text-right font-medium">A @ H</th>
-              <th className="py-1.5 px-2 text-right font-medium">B @ H</th>
-              <th className="py-1.5 px-2 text-right font-medium">Δ (B − A)</th>
-              <th className="py-1.5 px-2 text-center font-medium">A KRI</th>
-              <th className="py-1.5 px-2 text-center font-medium">B KRI</th>
-            </tr>
-          </thead>
-          <tbody>
-            {microKeys.map((k) => {
-              const d = compare.micro_diff[k];
-              const dv = d.delta_v ?? 0;
-              return (
-                <tr key={k} className="border-b border-border/30">
-                  <td className="py-1 pr-2">{k.replace(/_/g, " ")}</td>
-                  <td className="px-2 py-1 text-right tabular-nums">
-                    {d.a_v != null ? fmtNumber(d.a_v) : "—"}
-                  </td>
-                  <td className="px-2 py-1 text-right tabular-nums">
-                    {d.b_v != null ? fmtNumber(d.b_v) : "—"}
-                  </td>
-                  <td className={cn("px-2 py-1 text-right tabular-nums font-semibold", deltaTone(dv))}>
-                    {dv > 0 ? "+" : ""}
-                    {dv.toFixed(2)}
-                  </td>
-                  <td className="px-2 py-1 text-center">
-                    <span
-                      className={cn(
-                        "inline-block rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase",
-                        KRI_COLOURS[d.a_kri ?? "unknown"]
-                      )}
-                    >
-                      {d.a_kri ?? "—"}
-                    </span>
-                  </td>
-                  <td className="px-2 py-1 text-center">
-                    <span
-                      className={cn(
-                        "inline-block rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase",
-                        KRI_COLOURS[d.b_kri ?? "unknown"]
-                      )}
-                    >
-                      {d.b_kri ?? "—"}
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Save scenario modal (inline)
@@ -2137,20 +2014,20 @@ function SaveScenarioModal({
   onClose,
   onSaved,
 }: {
-  open: boolean;
-  onClose: () => void;
-  onSaved: () => void;
+  open: boolean
+  onClose: () => void
+  onSaved: () => void
 }) {
-  const { shocks, horizonMonths } = useMacroShockStore();
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [saving, setSaving] = useState(false);
+  const { shocks, horizonMonths } = useMacroShockStore()
+  const [name, setName] = useState("")
+  const [description, setDescription] = useState("")
+  const [saving, setSaving] = useState(false)
 
-  if (!open) return null;
+  if (!open) return null
 
   const handleSave = async () => {
-    if (!name.trim()) return;
-    setSaving(true);
+    if (!name.trim()) return
+    setSaving(true)
     try {
       const body = {
         name: name.trim(),
@@ -2159,19 +2036,19 @@ function SaveScenarioModal({
         shocks: Object.fromEntries(
           Object.entries(shocks).map(([code, dp]) => [code, { delta_pct: dp }])
         ),
-      };
-      await api.post("/shock/scenarios", body);
-      toast.success(`Saved scenario "${name}"`);
-      setName("");
-      setDescription("");
-      onSaved();
-      onClose();
+      }
+      await api.post("/shock/scenarios", body)
+      toast.success(`Saved scenario "${name}"`)
+      setName("")
+      setDescription("")
+      onSaved()
+      onClose()
     } catch (e: any) {
-      toast.error(e.response?.data?.detail ?? "Failed to save scenario");
+      toast.error(e.response?.data?.detail ?? "Failed to save scenario")
     } finally {
-      setSaving(false);
+      setSaving(false)
     }
-  };
+  }
 
   return (
     <div
@@ -2235,7 +2112,7 @@ function SaveScenarioModal({
         </div>
       </div>
     </div>
-  );
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -2253,48 +2130,47 @@ export default function MacroShockPage() {
     pendingSource,
     applyPrefill,
     clearPendingSource,
-  } = useMacroShockStore();
-  const [saveOpen, setSaveOpen] = useState(false);
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  } = useMacroShockStore()
+  const [saveOpen, setSaveOpen] = useState(false)
+  const router = useRouter()
+  const searchParams = useSearchParams()
 
   useEffect(() => {
-    fetchCatalogue();
-  }, [fetchCatalogue]);
+    fetchCatalogue()
+  }, [fetchCatalogue])
 
   // Prism hand-off: if we were launched with ?prefill=prism, read the payload
   // from sessionStorage, apply it to the store, then strip the query param so
   // reloads don't re-apply.
   useEffect(() => {
-    if (searchParams.get("prefill") !== "prism") return;
+    if (searchParams.get("prefill") !== "prism") return
     try {
-      const raw = sessionStorage.getItem("prism-prefill");
-      if (!raw) return;
-      const payload = JSON.parse(raw);
+      const raw = sessionStorage.getItem("prism-prefill")
+      if (!raw) return
+      const payload = JSON.parse(raw)
       if (payload && typeof payload === "object" && payload.shocks && payload.source) {
-        applyPrefill(payload);
+        applyPrefill(payload)
       }
-      sessionStorage.removeItem("prism-prefill");
+      sessionStorage.removeItem("prism-prefill")
     } catch {
       /* malformed payload — silently drop */
     } finally {
-      router.replace("/scenarios/macro");
+      router.replace("/scenarios/macro")
     }
-  }, [searchParams, applyPrefill, router]);
+  }, [searchParams, applyPrefill, router])
 
-  const hasShocks = Object.keys(shocks).length > 0;
+  const hasShocks = Object.keys(shocks).length > 0
 
   if (loading && variables.length === 0) {
-    return <LoadingSpinner size="lg" />;
+    return <LoadingSpinner size="lg" />
   }
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Macro Shock Simulator"
-        subtitle="Stress-test directional sensitivity to macro shocks. All baselines and elasticities trace to a real source — no mock data."
+        subtitle="Stress-test directional sensitivity to macro shocks. Every baseline and elasticity traces to a real source — no mock data."
         icon={Sparkles}
-        eyebrow="ABSA Insurance"
       />
 
       {error && (
@@ -2310,14 +2186,14 @@ export default function MacroShockPage() {
           pendingSource ??
           (result?.source_type === "threat_cluster"
             ? {
-                type: "threat_cluster" as const,
-                title:
-                  (result.source_snapshot_json as { title?: string } | null | undefined)
-                    ?.title ?? "threat cluster",
-                snapshot: result.source_snapshot_json ?? {},
-              }
-            : null);
-        if (!src) return null;
+              type: "threat_cluster" as const,
+              title:
+                (result.source_snapshot_json as { title?: string } | null | undefined)
+                  ?.title ?? "threat cluster",
+              snapshot: result.source_snapshot_json ?? {},
+            }
+            : null)
+        if (!src) return null
         return (
           <div className="flex items-center justify-between rounded-md border border-primary/30 bg-primary/[0.06] px-3 py-2 text-sm">
             <span className="flex items-center gap-2 text-foreground">
@@ -2340,7 +2216,7 @@ export default function MacroShockPage() {
               </button>
             )}
           </div>
-        );
+        )
       })()}
 
       <div className="grid gap-5 lg:grid-cols-[320px_1fr] items-start">
@@ -2353,11 +2229,10 @@ export default function MacroShockPage() {
               <div className="flex items-center justify-end">
                 <GovernanceDrawerTrigger kind="shock" id={result.id} label="Shock governance" />
               </div>
-              <HeadlineCards />
-              <NarrativePanel />
-              <CascadeViewPanel />
               <MacroCascadeTable />
+              <CascadeViewPanel />
               <MultiPeriodGrid />
+              <NarrativePanel />
             </>
           ) : (
             <>
@@ -2368,9 +2243,9 @@ export default function MacroShockPage() {
         </div>
       </div>
 
-      <RunHistoryPanel />
       <HistoricalTrendPanel />
       <ElasticityPanel />
+      <MicroElasticityPanel />
 
       <SaveScenarioModal
         open={saveOpen}
@@ -2379,5 +2254,5 @@ export default function MacroShockPage() {
       />
       <CompareModal />
     </div>
-  );
+  )
 }

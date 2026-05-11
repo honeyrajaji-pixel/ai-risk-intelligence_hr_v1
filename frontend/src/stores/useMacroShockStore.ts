@@ -33,6 +33,21 @@ export interface MacroLink {
   literature_ref: string | null;
 }
 
+export interface MacroMicroLink {
+  driver_code: string;
+  micro_slug: string;
+  micro_name: string;
+  business_line: string | null;
+  elasticity_curated: number;
+  elasticity_fitted: number | null;
+  fit_r2: number | null;
+  fit_sample_n: number | null;
+  blend_weight_curated: number;
+  lag_months: number;
+  rationale: string;
+  literature_ref: string | null;
+}
+
 export interface InsuranceMicroVariable {
   slug: string;
   name: string;
@@ -163,6 +178,7 @@ interface MacroShockState {
   // Catalogue
   variables: MacroVariable[];
   links: MacroLink[];
+  microLinks: MacroMicroLink[];
   micros: InsuranceMicroVariable[];
   scenarios: ShockScenario[];
   // User input
@@ -206,6 +222,7 @@ interface MacroShockState {
 export const useMacroShockStore = create<MacroShockState>((set, get) => ({
   variables: [],
   links: [],
+  microLinks: [],
   micros: [],
   scenarios: [],
   shocks: {},
@@ -225,15 +242,17 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
   fetchCatalogue: async () => {
     set({ loading: true, error: null });
     try {
-      const [vars, links, micros, scenarios] = await Promise.all([
+      const [vars, links, microLinks, micros, scenarios] = await Promise.all([
         api.get<MacroVariable[]>("/macro/variables"),
         api.get<MacroLink[]>("/macro/links"),
+        api.get<MacroMicroLink[]>("/macro/micro-links"),
         api.get<InsuranceMicroVariable[]>("/insurance/micro-variables"),
         api.get<ShockScenario[]>("/shock/scenarios"),
       ]);
       set({
         variables: vars.data,
         links: links.data,
+        microLinks: microLinks.data,
         micros: micros.data.filter((m) => m.baseline_value != null),
         scenarios: scenarios.data,
         loading: false,

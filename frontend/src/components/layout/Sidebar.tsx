@@ -28,6 +28,8 @@ import {
   ScrollText,
   Workflow,
   Inbox,
+  History,
+  TrendingUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -65,12 +67,23 @@ const navigation: NavItem[] = [
     ],
   },
   { name: "Risk Summary", href: "/risk-summary", icon: LayoutDashboard },
-  { name: "Risk Briefing", href: "/risk-briefing", icon: FileText },
+  {
+    name: "Risk Briefing",
+    href: "/risk-briefing",
+    icon: FileText,
+    children: [
+      { name: "Recent Trends", href: "/risk-briefing/recent-trends", icon: TrendingUp },
+      { name: "Clustering for Risk", href: "/risk-briefing/clustering", icon: Shield },
+    ],
+  },
   {
     name: "Scenarios",
     href: "/scenarios",
     icon: FlaskConical,
-    children: [{ name: "Macro Shock", href: "/scenarios/macro", icon: Zap }],
+    children: [
+      { name: "Macro Shock", href: "/scenarios/macro", icon: Zap },
+      { name: "Past Scenario Runs", href: "/scenarios/runs", icon: History },
+    ],
   },
   { name: "Graphs", href: "/graphs", icon: Network },
   { name: "Copilot", href: "/copilot", icon: MessageSquare },
