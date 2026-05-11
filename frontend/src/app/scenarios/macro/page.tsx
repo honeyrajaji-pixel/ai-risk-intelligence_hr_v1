@@ -40,6 +40,7 @@ import Badge from "@/components/shared/Badge"
 import { CompareModal } from "../_shared"
 import { GovernanceDrawerTrigger } from "@/components/governance/GovernanceDrawer"
 import { cn } from "@/lib/utils"
+import { useContextStore } from "@/stores/useContextStore"
 import {
   useMacroShockStore,
   type InsuranceMicroVariable,
@@ -2131,13 +2132,15 @@ export default function MacroShockPage() {
     applyPrefill,
     clearPendingSource,
   } = useMacroShockStore()
+  const setVertical = useContextStore((s) => s.setVertical)
+  const selectedVertical = useContextStore((s) => s.selectedVertical)
   const [saveOpen, setSaveOpen] = useState(false)
   const router = useRouter()
   const searchParams = useSearchParams()
 
   useEffect(() => {
-    fetchCatalogue()
-  }, [fetchCatalogue])
+    fetchCatalogue(selectedVertical)
+  }, [selectedVertical, fetchCatalogue])
 
   // Prism hand-off: if we were launched with ?prefill=prism, read the payload
   // from sessionStorage, apply it to the store, then strip the query param so
@@ -2150,6 +2153,9 @@ export default function MacroShockPage() {
       const payload = JSON.parse(raw)
       if (payload && typeof payload === "object" && payload.shocks && payload.source) {
         applyPrefill(payload)
+        if (payload.vertical_id) {
+          setVertical(payload.vertical_id)
+        }
       }
       sessionStorage.removeItem("prism-prefill")
     } catch {
@@ -2157,7 +2163,7 @@ export default function MacroShockPage() {
     } finally {
       router.replace("/scenarios/macro")
     }
-  }, [searchParams, applyPrefill, router])
+  }, [searchParams, applyPrefill, setVertical, router])
 
   const hasShocks = Object.keys(shocks).length > 0
 

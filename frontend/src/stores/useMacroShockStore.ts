@@ -198,7 +198,7 @@ interface MacroShockState {
   running: boolean;
   error: string | null;
   // Actions
-  fetchCatalogue: () => Promise<void>;
+  fetchCatalogue: (vertical?: string) => Promise<void>;
   fetchSeries: (code: string) => Promise<void>;
   setShock: (code: string, deltaPct: number) => void;
   clearShock: (code: string) => void;
@@ -239,11 +239,14 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
   running: false,
   error: null,
 
-  fetchCatalogue: async () => {
+  fetchCatalogue: async (vertical?: string) => {
     set({ loading: true, error: null });
     try {
+      const variableUrl = vertical
+        ? `/macro/variables?vertical=${vertical}`
+        : "/macro/variables";
       const [vars, links, microLinks, micros, scenarios] = await Promise.all([
-        api.get<MacroVariable[]>("/macro/variables"),
+        api.get<MacroVariable[]>(variableUrl),
         api.get<MacroLink[]>("/macro/links"),
         api.get<MacroMicroLink[]>("/macro/micro-links"),
         api.get<InsuranceMicroVariable[]>("/insurance/micro-variables"),
