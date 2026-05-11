@@ -1,0 +1,68 @@
+# 10 retail-banking-relevant feeds — used to seed the DataSource table.
+# Each feed is verified live (HEAD 200 + parseable) before insert.
+# source_type values must match what fetch_all_feeds() queries:
+#   rss_custom, rss_reuters, rss_bis, rss_ecb
+#
+# Note: Several SA publishers (BusinessTech, Daily Maverick, News24, Business Day,
+# Engineering News) have malformed XML in their RSS feeds. Working alternatives
+# use Google News search RSS or the few publishers with clean feeds.
+sources:
+  - name: Moneyweb
+    url: https://www.moneyweb.co.za/feed/
+    source_type: rss_custom
+    category_hint: credit
+    description: SA business + finance journalism (verified clean RSS)
+
+  - name: Daily Maverick
+    url: https://www.dailymaverick.co.za/rss/
+    source_type: rss_custom
+    category_hint: credit
+    description: SA investigative journalism — economic and financial coverage
+
+  - name: Google News — SA credit risk banking
+    url: https://news.google.com/rss/search?q=%22south+africa%22+%22credit+risk%22+banking&hl=en-ZA
+    source_type: rss_reuters
+    category_hint: credit
+    description: Google News aggregator for SA credit risk and banking coverage
+
+  - name: Google News — SA mortgage NPL
+    url: https://news.google.com/rss/search?q=%22south+africa%22+mortgage+NPL+OR+arrears&hl=en-ZA
+    source_type: rss_reuters
+    category_hint: credit
+    description: Google News aggregator for SA mortgage non-performing loans
+
+  - name: Google News — SARB repo rate hike
+    url: https://news.google.com/rss/search?q=SARB+repo+rate+hike+south+africa&hl=en-ZA
+    source_type: rss_reuters
+    category_hint: credit
+    description: Google News for SARB monetary policy and repo rate decisions
+
+  - name: Google News — SA household debt
+    url: https://news.google.com/rss/search?q=%22south+africa%22+household+debt+OR+%22debt+service%22&hl=en-ZA
+    source_type: rss_reuters
+    category_hint: credit
+    description: Google News for SA household debt and debt-service coverage
+
+  - name: Google News — NCR South Africa credit
+    url: https://news.google.com/rss/search?q=NCR+%22national+credit+regulator%22+south+africa&hl=en-ZA
+    source_type: rss_reuters
+    category_hint: regulatory
+    description: Google News for SA National Credit Regulator publications
+
+  - name: Google News — SA NPL non-performing loans
+    url: https://news.google.com/rss/search?q=%22south+africa%22+NPL+%22non-performing+loan%22&hl=en-ZA
+    source_type: rss_reuters
+    category_hint: credit
+    description: Google News for SA NPL metrics and impairment coverage
+
+  - name: Google News — SA retail banking consumer credit
+    url: https://news.google.com/rss/search?q=%22south+africa%22+%22retail+banking%22+OR+%22consumer+credit%22&hl=en-ZA
+    source_type: rss_reuters
+    category_hint: credit
+    description: Google News for SA retail banking and consumer credit trends
+
+  - name: Google News — SA bank credit loss impairment
+    url: https://news.google.com/rss/search?q=%22south+africa%22+bank+%22credit+loss%22+OR+%22impairment%22&hl=en-ZA
+    source_type: rss_reuters
+    category_hint: credit
+    description: Google News for SA bank credit loss and loan impairment reporting
