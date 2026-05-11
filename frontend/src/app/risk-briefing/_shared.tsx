@@ -156,6 +156,24 @@ export function RegenerateButton({
 
 // ─── Cluster Card ───────────────────────────────────────────────────
 
+const CATEGORY_TO_DOMAIN: Record<string, "retail_banking" | "insurance" | "both"> = {
+  credit: "retail_banking",
+  fraud: "retail_banking",
+  market: "both",
+  operational: "both",
+  model: "both",
+  regulatory: "both",
+  climate: "insurance",
+  cyber: "both",
+};
+
+function domainBadgeForCategory(category: string): { label: string; tone: string } {
+  const d = CATEGORY_TO_DOMAIN[category.toLowerCase()];
+  if (d === "retail_banking") return { label: "RETAIL", tone: "bg-blue-500/15 text-blue-600 border-blue-500/30" };
+  if (d === "insurance") return { label: "INSURANCE", tone: "bg-violet-500/15 text-violet-600 border-violet-500/30" };
+  return { label: "BOTH", tone: "bg-muted text-muted-foreground border-border" };
+}
+
 export interface Cluster {
   title: string;
   category: string;
@@ -228,6 +246,19 @@ export function ClusterCard({
             <Badge variant="default" weight="soft" size="xs">
               {cluster.category}
             </Badge>
+            {(() => {
+              const d = domainBadgeForCategory(cluster.category);
+              return (
+                <span
+                  className={cn(
+                    "rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide",
+                    d.tone
+                  )}
+                >
+                  {d.label}
+                </span>
+              );
+            })()}
             <span className="text-[11px] text-muted-foreground">
               <span className="tabular-nums font-medium text-foreground/70">
                 {cluster.risk_count}
