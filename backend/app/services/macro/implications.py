@@ -69,6 +69,32 @@ _RULES_PATH = (
     / "data" / "seeds" / "cluster_macro_rules.yaml"
 )
 
+# ---------------------------------------------------------------------------
+# Vertical dispatch constants
+# ---------------------------------------------------------------------------
+
+# Sub-keys that identify a two-level (category → vertical → drivers) rule block.
+KNOWN_VERTICALS: frozenset[str] = frozenset({"insurance", "retail_banking"})
+
+# Default vertical per cluster category. Categories not listed default to
+# "insurance" (the original Prism vertical). When the YAML for a category is
+# two-level we pick the sub-key from this map.
+CATEGORY_TO_DOMAIN: dict[str, str] = {
+    "credit": "retail_banking",
+    "fraud": "retail_banking",
+    "market": "insurance",
+    "operational": "insurance",
+    "model": "insurance",
+    "regulatory": "insurance",
+    "climate": "insurance",
+    "cyber": "insurance",
+}
+
+
+def _infer_vertical_from_category(category: str) -> str:
+    """Return the primary vertical for a given cluster category."""
+    return CATEGORY_TO_DOMAIN.get(category.lower(), "insurance")
+
 
 # ---------------------------------------------------------------------------
 # Rules loader
@@ -125,12 +151,33 @@ def generate_implications(
     rules = _load_rules()
 
     if category in rules:
-        logger.info(
-            "cluster_implications_rule_hit",
-            cluster_title=cluster.get("title"),
-            category=category,
+        cat_rules = rules[category]
+        # Detect two-level form: any sub-key is a known vertical slug and its
+        # value is a dict (driver entries for that vertical).
+        is_two_level = isinstance(cat_rules, dict) and any(
+            k in KNOWN_VERTICALS and isinstance(v, dict)
+            for k, v in cat_rules.items()
         )
-        return _normalise(rules[category])
+        if is_two_level:
+            vertical = _infer_vertical_from_category(category)
+            vrules = cat_rules.get(vertical) or cat_rules.get("insurance")
+            if vrules:
+                logger.info(
+                    "cluster_implications_rule_hit",
+                    cluster_title=cluster.get("title"),
+                    category=category,
+                    vertical=vertical,
+                )
+                return _normalise(vrules)
+            # Vertical not found — fall through to LLM
+        else:
+            # Flat form (original behaviour for climate, cyber, etc.)
+            logger.info(
+                "cluster_implications_rule_hit",
+                cluster_title=cluster.get("title"),
+                category=category,
+            )
+            return _normalise(cat_rules)
 
     # Fallback: LLM reasons about the cluster content itself.
     logger.info(

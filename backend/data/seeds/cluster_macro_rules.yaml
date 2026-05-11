@@ -61,6 +61,32 @@ rules:
       magnitude: moderate
       rationale: "Cyber reinsurance pricing is in a structural firming cycle amplified by major loss events."
 
+  credit:
+    retail_banking:
+      sarb_repo:
+        direction: up
+        magnitude: moderate
+        rationale: |
+          Credit-cluster narratives at moderate severity in SA historically
+          coincide with SARB raising the repo rate by 100-200bps over the
+          following 6 months.
+        literature_ref: SARB FSR Nov-24 §3.2
+      sa_house_price_index:
+        direction: down
+        magnitude: weak
+        rationale: Wealth effect + LTV migration channel; modest by global standards.
+        literature_ref: FNB Property Barometer + IMF FSAP 2022 SA
+      sa_unemployment:
+        direction: up
+        magnitude: moderate
+        rationale: Real-income squeeze + arrears uptick correlated cluster.
+        literature_ref: NCR Consumer Credit Q4-24
+      usd_zar:
+        direction: up
+        magnitude: weak
+        rationale: Risk-off + imported-inflation transmission to consumer book.
+        literature_ref: SARB MPC notes Nov-24
+
 # ─────────────────────────────────────────────────────────────────────
 # LLM fallback (applied to any cluster whose category is not above).
 #
