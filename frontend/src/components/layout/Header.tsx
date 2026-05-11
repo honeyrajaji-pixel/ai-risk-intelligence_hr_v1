@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, Search, Loader2, CheckCircle2, XCircle } from "lucide-react";
 import ThemeToggle from "@/components/shared/ThemeToggle";
+import VerticalSwitcher from "@/components/layout/VerticalSwitcher";
 import { usePipelineStore } from "@/stores/usePipelineStore";
 import { useNotificationStore } from "@/stores/useNotificationStore";
 import { NotificationPanel } from "@/components/layout/NotificationPanel";
@@ -68,6 +69,7 @@ export function Header() {
 
       {/* Actions */}
       <div className="flex items-center gap-3">
+        <VerticalSwitcher />
         <ThemeToggle />
 
         {/* Notification Bell */}
