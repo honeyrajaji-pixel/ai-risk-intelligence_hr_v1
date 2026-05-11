@@ -168,7 +168,17 @@ def run_shock(
     macros_by_code = {m.code: m for m in macros}
 
     macro_links = db.execute(select(MacroLink)).scalars().all()
-    micro_links = db.execute(select(MacroMicroLink)).scalars().all()
+    # Filter micro_links to the target domain only — loading all domains' links
+    # would cause a KeyError when micro_delta is initialised only for this domain.
+    # (Fixed after retail domain added; previously only one domain existed.)
+    _domain_micro_ids_subq = select(DomainMicroVariable.id).where(
+        DomainMicroVariable.domain_id == select(Domain.id).where(
+            Domain.slug == domain_slug
+        ).scalar_subquery()
+    )
+    micro_links = db.execute(
+        select(MacroMicroLink).where(MacroMicroLink.micro_id.in_(_domain_micro_ids_subq))
+    ).scalars().all()
 
     # Build NX DAG (driver -> target)
     g = nx.DiGraph()
