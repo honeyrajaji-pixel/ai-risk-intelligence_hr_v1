@@ -33,7 +33,6 @@ export default function ClusteringPage() {
     clusters,
     trends,
     briefDate,
-    totalRisks,
     days,
     setDays,
     loading,
@@ -59,12 +58,6 @@ export default function ClusteringPage() {
   const sortedClusters: Cluster[] = [...clusters].sort(
     (a, b) => b.max_severity - a.max_severity
   );
-  const criticalClusters = sortedClusters.filter(
-    (c) => c.max_severity >= 8
-  ).length;
-  const escalatingClusters = sortedClusters.filter(
-    (c) => c.severity_trend === "escalating"
-  ).length;
 
   // Empty state — no brief yet
   if (!loading && !generating && !hasBrief && !error) {
@@ -100,38 +93,6 @@ export default function ClusteringPage() {
       />
 
       <TimeframeSelector days={days} onChange={setDays} />
-
-      {/* Quick Stats */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div className="rounded-lg border border-border bg-card p-3">
-          <p className="text-[10px] text-muted-foreground uppercase tracking-wider">
-            Risks Analyzed
-          </p>
-          <p className="text-2xl font-bold text-foreground">{totalRisks}</p>
-        </div>
-        <div className="rounded-lg border border-border bg-card p-3">
-          <p className="text-[10px] text-muted-foreground uppercase tracking-wider">
-            Threat Clusters
-          </p>
-          <p className="text-2xl font-bold text-foreground">
-            {sortedClusters.length}
-          </p>
-        </div>
-        <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-3">
-          <p className="text-[10px] text-red-400 uppercase tracking-wider">
-            Critical Clusters
-          </p>
-          <p className="text-2xl font-bold text-red-500">{criticalClusters}</p>
-        </div>
-        <div className="rounded-lg border border-orange-500/20 bg-orange-500/5 p-3">
-          <p className="text-[10px] text-orange-400 uppercase tracking-wider">
-            Escalating
-          </p>
-          <p className="text-2xl font-bold text-orange-500">
-            {escalatingClusters}
-          </p>
-        </div>
-      </div>
 
       {error && (
         <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-400">
