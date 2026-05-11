@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.models.domain import Domain, DomainMicroVariable
+from app.models.vertical_shockable import VerticalUserShockable
 from app.models.kri_threshold import KRIThreshold
 from app.models.macro import (
     MacroLink,
@@ -165,8 +166,28 @@ class ShockRunOut(BaseModel):
 # ---------------------------------------------------------------------------
 
 @macro_router.get("/variables", response_model=list[MacroVarOut])
-async def list_macro_variables(db: AsyncSession = Depends(get_db)):
+async def list_macro_variables(
+    vertical: str | None = Query(None, description="Filter is_user_shockable to this vertical's join rows"),
+    db: AsyncSession = Depends(get_db),
+):
     rows = (await db.execute(select(MacroVariable).order_by(MacroVariable.tier, MacroVariable.code))).scalars().all()
+
+    shockable_macro_ids: set | None = None
+    if vertical:
+        vrow = (
+            await db.execute(select(Domain).where(Domain.slug == vertical))
+        ).scalar_one_or_none()
+        if vrow is not None:
+            shockable_macro_ids = set(
+                (
+                    await db.execute(
+                        select(VerticalUserShockable.macro_id).where(
+                            VerticalUserShockable.vertical_id == vrow.id
+                        )
+                    )
+                ).scalars().all()
+            )
+
     out: list[MacroVarOut] = []
     for r in rows:
         latest = (
@@ -177,6 +198,11 @@ async def list_macro_variables(db: AsyncSession = Depends(get_db)):
                 .limit(1)
             )
         ).scalar_one_or_none()
+        shockable_flag = (
+            (r.id in shockable_macro_ids)
+            if shockable_macro_ids is not None
+            else r.is_user_shockable
+        )
         out.append(
             MacroVarOut(
                 code=r.code,
@@ -184,7 +210,7 @@ async def list_macro_variables(db: AsyncSession = Depends(get_db)):
                 tier=r.tier,
                 unit=r.unit,
                 cadence=r.cadence,
-                is_user_shockable=r.is_user_shockable,
+                is_user_shockable=shockable_flag,
                 description=r.description,
                 latest_value=float(latest.value) if latest else None,
                 latest_date=latest.observed_at.isoformat() if latest else None,
