@@ -17,6 +17,7 @@ from app.models.regulation import Regulation
 from app.models.scenario import Scenario
 from app.models.user import User, UserRole
 from app.models.audit_log import AuditLog
+from app.models.vertical_shockable import VerticalUserShockable
 from app.models.macro import (
     MacroVariable,
     MacroSeriesPoint,
@@ -57,5 +58,6 @@ __all__ = [
     "MacroLink", "MacroMicroLink",
     "MicroVariableBaseline",
     "ShockScenario", "ShockRun",
+    "VerticalUserShockable",
     "IngestionSource", "InternalPolicy", "AgentRun",
 ]
