@@ -44,12 +44,38 @@ logger = structlog.get_logger()
 
 # The 4 external drivers we map clusters to, for the South Africa region.
 # Must match `is_user_shockable: true` entries in macro_variables.yaml.
+# DEPRECATED in favour of DRIVER_CODES_BY_VERTICAL — kept for any external
+# callers that import this symbol directly (e.g. tests, LLM fallback path
+# for the default insurance vertical).
 SA_DRIVER_CODES: tuple[str, ...] = (
     "brent_crude",
     "gpr_index",
     "usd_zar",
     "global_reins_index",
 )
+
+# Per-vertical driver code lists.  The rule path and normalise step use
+# these so that each vertical's output dict contains the right drivers.
+DRIVER_CODES_BY_VERTICAL: dict[str, tuple[str, ...]] = {
+    "insurance": (
+        "brent_crude",
+        "gpr_index",
+        "usd_zar",
+        "global_reins_index",
+    ),
+    "retail_banking": (
+        "sarb_repo",
+        "sa_house_price_index",
+        "sa_unemployment",
+        "usd_zar",
+    ),
+}
+
+
+def _driver_codes_for(vertical: str) -> tuple[str, ...]:
+    """Return the driver code list for *vertical*, defaulting to insurance."""
+    return DRIVER_CODES_BY_VERTICAL.get(vertical, DRIVER_CODES_BY_VERTICAL["insurance"])
+
 
 # Human-readable labels shown to the LLM in the fallback prompt. The exact
 # codes are what we emit in the output — keep this in sync with the YAML.
@@ -58,6 +84,10 @@ _DRIVER_LABELS: dict[str, str] = {
     "gpr_index": "Global Geopolitical Risk Index",
     "usd_zar": "USD/ZAR exchange rate (up = ZAR weaker)",
     "global_reins_index": "Global reinsurance rate-on-line",
+    # Retail banking
+    "sarb_repo": "SARB repo rate",
+    "sa_house_price_index": "SA house price index",
+    "sa_unemployment": "SA unemployment rate",
 }
 
 # SA is the only region we support today; the region config is data-driven
@@ -168,7 +198,7 @@ def generate_implications(
                     category=category,
                     vertical=vertical,
                 )
-                return _normalise(vrules)
+                return _normalise(vrules, vertical=vertical)
             # Vertical not found — fall through to LLM
         else:
             # Flat form (original behaviour for climate, cyber, etc.)
@@ -177,20 +207,23 @@ def generate_implications(
                 cluster_title=cluster.get("title"),
                 category=category,
             )
-            return _normalise(cat_rules)
+            return _normalise(cat_rules, vertical="insurance")
 
     # Fallback: LLM reasons about the cluster content itself.
+    vertical = _infer_vertical_from_category(category)
     logger.info(
         "cluster_implications_llm_fallback",
         cluster_title=cluster.get("title"),
         category=category,
+        vertical=vertical,
     )
     try:
-        return _llm_generate(cluster, constituent_risks or [])
+        return _llm_generate(cluster, constituent_risks or [], vertical=vertical)
     except Exception as exc:
         logger.error("cluster_implications_llm_error", error=str(exc))
         return _neutral_stub(
             "LLM unavailable; falling back to neutral directional outlook.",
+            vertical=vertical,
         )
 
 
@@ -237,8 +270,10 @@ Return STRICT JSON only, matching this shape exactly:
 def _llm_generate(
     cluster: dict,
     constituent_risks: list,
+    vertical: str = "insurance",
 ) -> dict[str, dict[str, Any]]:
     """Call the shared LLM client to infer directional implications."""
+    driver_codes = _driver_codes_for(vertical)
     titles = [r.title for r in constituent_risks if getattr(r, "title", None)]
     titles = titles[:10]
     risk_titles_block = "\n".join(f"    - {t}" for t in titles) or "    (none)"
@@ -255,11 +290,11 @@ def _llm_generate(
     raw = call_llm_complex(prompt, temperature=0.1, max_tokens=512)
     if not isinstance(raw, dict) or "error" in raw:
         logger.warning("cluster_implications_bad_llm_response", raw=str(raw)[:200])
-        return _neutral_stub("LLM returned an invalid response.")
+        return _neutral_stub("LLM returned an invalid response.", vertical=vertical)
 
     # Coerce to our schema, filling missing drivers with neutral stubs.
     out: dict[str, dict[str, Any]] = {}
-    for code in SA_DRIVER_CODES:
+    for code in driver_codes:
         entry = raw.get(code)
         if not isinstance(entry, dict):
             out[code] = _neutral_entry("No directional signal inferred.")
@@ -287,10 +322,19 @@ def _llm_generate(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _normalise(rule_block: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Ensure every driver code is present; fill gaps with neutral."""
+def _normalise(
+    rule_block: dict[str, dict[str, Any]],
+    vertical: str = "insurance",
+) -> dict[str, dict[str, Any]]:
+    """Ensure every driver code for *vertical* is present; fill gaps with neutral.
+
+    The driver list is resolved from DRIVER_CODES_BY_VERTICAL so that retail
+    banking clusters get sarb_repo / sa_house_price_index / sa_unemployment /
+    usd_zar while insurance clusters keep the original four drivers.
+    """
+    driver_codes = _driver_codes_for(vertical)
     out: dict[str, dict[str, Any]] = {}
-    for code in SA_DRIVER_CODES:
+    for code in driver_codes:
         entry = rule_block.get(code)
         if isinstance(entry, dict):
             direction = str(entry.get("direction", "neutral")).lower()
@@ -313,5 +357,5 @@ def _neutral_entry(rationale: str) -> dict[str, Any]:
     return {"direction": "neutral", "magnitude": None, "rationale": rationale}
 
 
-def _neutral_stub(reason: str) -> dict[str, dict[str, Any]]:
-    return {code: _neutral_entry(reason) for code in SA_DRIVER_CODES}
+def _neutral_stub(reason: str, vertical: str = "insurance") -> dict[str, dict[str, Any]]:
+    return {code: _neutral_entry(reason) for code in _driver_codes_for(vertical)}
