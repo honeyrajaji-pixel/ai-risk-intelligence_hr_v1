@@ -248,7 +248,7 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
       const q = vertical ? `?vertical=${vertical}` : "";
       const [vars, links, microLinks, micros, scenarios] = await Promise.all([
         api.get<MacroVariable[]>(`/macro/variables${q}`),
-        api.get<MacroLink[]>("/macro/links"),
+        api.get<MacroLink[]>(`/macro/links${q}`),
         api.get<MacroMicroLink[]>(`/macro/micro-links${q}`),
         api.get<InsuranceMicroVariable[]>(`/insurance/micro-variables${q}`),
         api.get<ShockScenario[]>("/shock/scenarios"),
@@ -335,6 +335,12 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
         set({ sankey: sk.data });
       } catch {}
       fetchRuns();
+      // Re-fetch catalogue scoped to the same vertical the run targeted, so
+      // SD2.1 (Macro Elasticity Matrix), SD2.2 (Macro→Micro Matrix), and the
+      // shockable list all reflect the active vertical's data immediately
+      // after Run — even if a downstream seed / migration changed the graph
+      // between the page load and this Run.
+      get().fetchCatalogue(activeVertical);
     } catch (e: any) {
       set({ error: e.response?.data?.detail ?? e.message, running: false });
     }

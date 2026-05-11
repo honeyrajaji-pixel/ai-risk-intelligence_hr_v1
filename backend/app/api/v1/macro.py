@@ -242,12 +242,83 @@ async def get_macro_series(
 
 
 @macro_router.get("/links", response_model=list[MacroLinkOut])
-async def list_macro_links(db: AsyncSession = Depends(get_db)):
+async def list_macro_links(
+    vertical: str | None = Query(None, description="Filter macro→macro edges to those relevant to the vertical's cascade"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Macro→Macro elasticity edges.
+
+    When `vertical` is provided, returns only edges that participate in the
+    vertical's cascade story. "Relevant" macros for a vertical = its T1
+    shockables (default_t1_codes_json) ∪ the drivers used by its
+    macro_micro_links ∪ all transitive targets reachable from those macros
+    via the macro DAG. An edge is included iff BOTH endpoints are relevant.
+    """
     rows = (await db.execute(select(MacroLink))).scalars().all()
+
+    if vertical:
+        vrow = (
+            await db.execute(select(Domain).where(Domain.slug == vertical))
+        ).scalar_one_or_none()
+        if vrow is None:
+            rows = []
+        else:
+            # Relevant macros for this vertical (TIGHT — no transitive walk,
+            # to keep SD2.1 visually differentiated when switching verticals):
+            #   1) T1 codes from default_t1_codes_json
+            #   2) Direct drivers of this vertical's macro→micro edges
+            # An edge is included iff BOTH endpoints are in this set. This
+            # honestly reveals where the macro DAG is sparse for a vertical
+            # (e.g. retail's sarb_repo has no outgoing macro_link yet) and
+            # invites future seed work rather than papering over the gap.
+            t1_codes: set[str] = set(vrow.default_t1_codes_json or [])
+
+            vertical_micro_ids = (
+                await db.execute(
+                    select(DomainMicroVariable.id).where(
+                        DomainMicroVariable.domain_id == vrow.id
+                    )
+                )
+            ).scalars().all()
+            driver_ids: list = []
+            if vertical_micro_ids:
+                driver_ids = (
+                    await db.execute(
+                        select(MacroMicroLink.macro_id.distinct()).where(
+                            MacroMicroLink.micro_id.in_(vertical_micro_ids)
+                        )
+                    )
+                ).scalars().all()
+            driver_codes = set(
+                (
+                    await db.execute(
+                        select(MacroVariable.code).where(
+                            MacroVariable.id.in_(driver_ids)
+                        )
+                    )
+                ).scalars().all()
+            ) if driver_ids else set()
+
+            relevant_codes: set[str] = t1_codes | driver_codes
+            relevant_ids: set = set(
+                (
+                    await db.execute(
+                        select(MacroVariable.id).where(
+                            MacroVariable.code.in_(relevant_codes)
+                        )
+                    )
+                ).scalars().all()
+            )
+
+            rows = [
+                l for l in rows
+                if l.driver_id in relevant_ids and l.target_id in relevant_ids
+            ]
+
     macro_ids = {l.driver_id for l in rows} | {l.target_id for l in rows}
     macros = (
         await db.execute(select(MacroVariable).where(MacroVariable.id.in_(macro_ids)))
-    ).scalars().all()
+    ).scalars().all() if macro_ids else []
     by_id = {m.id: m for m in macros}
     return [
         MacroLinkOut(
