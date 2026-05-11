@@ -15,6 +15,7 @@ import { useContextStore } from "@/stores/useContextStore";
 import PageHeader from "@/components/shared/PageHeader";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
 import Badge from "@/components/shared/Badge";
+import SectionMarker from "@/components/shared/SectionMarker";
 import {
   ActionCard,
   EmptyBriefingState,
@@ -142,31 +143,43 @@ export default function RecentTrendsPage() {
         </div>
       )}
 
-      {/* Executive Summary */}
+      {/* R1 · Executive Summary */}
       {narrative && (
-        <div className="rounded-lg border border-border bg-card p-6">
-          <h2 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
-            <FileText className="h-4 w-4 text-primary" />
-            Executive Summary
-          </h2>
-          <div className="space-y-3 text-sm text-muted-foreground leading-relaxed">
-            {narrative.split("\n\n").map((paragraph, i) => (
-              <p key={i}>{renderNarrative(paragraph)}</p>
-            ))}
+        <div>
+          <div className="mb-3">
+            <SectionMarker
+              number="R1"
+              title="Executive Summary"
+              icon={<FileText className="h-4 w-4" />}
+            />
+          </div>
+          <div className="rounded-lg border border-border bg-card p-6">
+            <div className="space-y-3 text-sm text-muted-foreground leading-relaxed">
+              {narrative.split("\n\n").map((paragraph, i) => (
+                <p key={i}>{renderNarrative(paragraph)}</p>
+              ))}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Recommended Actions */}
+      {/* R2 · Recommended Actions */}
       {actions.length > 0 && (
         <div>
-          <h2 className="text-base font-semibold text-foreground mb-3 flex items-center gap-2">
-            <Target className="h-4 w-4 text-primary" />
-            Recommended Actions
-            <span className="text-xs text-muted-foreground font-normal ml-1">
-              ({actions.length})
-            </span>
-          </h2>
+          <div className="mb-3">
+            <SectionMarker
+              number="R2"
+              title={
+                <>
+                  Recommended Actions
+                  <span className="text-xs text-muted-foreground font-normal ml-2">
+                    ({actions.length})
+                  </span>
+                </>
+              }
+              icon={<Target className="h-4 w-4" />}
+            />
+          </div>
           <div className="space-y-3">
             {actions.map((action, i) => (
               <ActionCard key={i} action={action} index={i} />
