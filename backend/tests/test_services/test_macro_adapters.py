@@ -59,3 +59,38 @@ def test_to_monthly_with_monthly_cadence_is_passthrough():
     adapter = _StubMonthly()
     points = [SeriesPoint(date(2024, 1, 31), 1.0, "stub", "d", "u")]
     assert adapter.to_monthly(points) is points  # same object — no copy
+
+
+@pytest.mark.asyncio
+async def test_statssa_adapter_returns_empty_when_csv_missing(tmp_path, monkeypatch):
+    from app.services.macro.adapters import StatsSAAdapter
+
+    # Point the seed dir at an empty tmp dir
+    monkeypatch.setattr(
+        "app.services.macro.adapters.statssa._SEED_DIR", tmp_path
+    )
+    adapter = StatsSAAdapter()
+    result = await adapter.fetch("sa_cpi_yoy", date(2024, 1, 1), date(2024, 12, 31))
+    assert result == []
+
+
+@pytest.mark.asyncio
+async def test_statssa_adapter_reads_csv(tmp_path, monkeypatch):
+    from app.services.macro.adapters import StatsSAAdapter
+
+    seed = tmp_path / "statssa_cpi_yoy.csv"
+    seed.write_text(
+        "date,value\n2024-01-31,5.2\n2024-02-29,5.4\n2024-03-31,5.1\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "app.services.macro.adapters.statssa._SEED_DIR", tmp_path
+    )
+    adapter = StatsSAAdapter()
+    points = await adapter.fetch(
+        "sa_cpi_yoy", date(2024, 1, 1), date(2024, 12, 31)
+    )
+    assert len(points) == 3
+    assert points[0].value == 5.2
+    assert points[0].source_type == "statssa"
+    assert "P0141" in points[0].source_url

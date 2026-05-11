@@ -1,12 +1,5 @@
-"""Historical data adapters — one per source (StatsSA, SARB, NCR, etc).
+"""Historical data adapters — one per source."""
+from app.services.macro.adapters.base import HistoricalAdapter, SeriesPoint
+from app.services.macro.adapters.statssa import StatsSAAdapter
 
-Each adapter implements HistoricalAdapter.fetch() to return a list of
-SeriesPoint objects with proper provenance metadata. The seed orchestrator
-in scripts/seed_phase5_history.py invokes them in priority order.
-"""
-from app.services.macro.adapters.base import (
-    HistoricalAdapter,
-    SeriesPoint,
-)
-
-__all__ = ["HistoricalAdapter", "SeriesPoint"]
+__all__ = ["HistoricalAdapter", "SeriesPoint", "StatsSAAdapter"]
