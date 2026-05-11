@@ -34,25 +34,44 @@ export interface MacroImplications {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Display metadata — maps the 4 SA driver codes to human labels + order.
+// Display metadata — maps driver codes to human labels + order, per vertical.
 // Keep in sync with backend `SA_DRIVER_CODES` in services/macro/implications.py.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const DRIVER_META: { code: string; label: string; hint?: string }[] = [
-  { code: "brent_crude",        label: "Brent Crude" },
-  { code: "gpr_index",          label: "GPR Index", hint: "Geopolitical Risk" },
-  { code: "usd_zar",            label: "USD/ZAR", hint: "up = ZAR weaker" },
-  { code: "global_reins_index", label: "Global Reins. Pricing", hint: "Guy Carp RoL" },
-];
+const CATEGORY_TO_VERTICAL: Record<string, string> = {
+  credit: "retail_banking",
+  fraud: "retail_banking",
+  climate: "insurance",
+  // others default to "insurance" for Sprint 1
+};
+
+const DRIVER_META_BY_VERTICAL: Record<string, { code: string; label: string; hint?: string }[]> = {
+  insurance: [
+    { code: "brent_crude",        label: "Brent Crude" },
+    { code: "gpr_index",          label: "GPR Index", hint: "Geopolitical Risk" },
+    { code: "usd_zar",            label: "USD/ZAR", hint: "up = ZAR weaker" },
+    { code: "global_reins_index", label: "Global Reins. Pricing", hint: "Guy Carp RoL" },
+  ],
+  retail_banking: [
+    { code: "sarb_repo",            label: "SARB Repo Rate",    hint: "bps change" },
+    { code: "sa_house_price_index", label: "SA House Prices",   hint: "% y/y" },
+    { code: "sa_unemployment",      label: "SA Unemployment",   hint: "bps change" },
+    { code: "usd_zar",              label: "USD/ZAR",           hint: "up = ZAR weaker" },
+  ],
+};
 
 // Qualitative magnitude → default pre-fill shock percentage for each driver.
 // Signs are applied from direction: up → +, down → -, neutral → 0.
 // These are intentionally modest — users can dial them up on the shock page.
 const MAGNITUDE_DEFAULT_PCT: Record<string, Record<Exclude<PrismMagnitude, null>, number>> = {
-  brent_crude:        { weak: 5,  moderate: 15, strong: 30 },
-  gpr_index:          { weak: 10, moderate: 25, strong: 50 },
-  usd_zar:            { weak: 3,  moderate: 8,  strong: 15 },
-  global_reins_index: { weak: 5,  moderate: 12, strong: 25 },
+  brent_crude:            { weak: 5,   moderate: 15,  strong: 30  },
+  gpr_index:              { weak: 10,  moderate: 25,  strong: 50  },
+  usd_zar:                { weak: 3,   moderate: 8,   strong: 15  },
+  global_reins_index:     { weak: 5,   moderate: 12,  strong: 25  },
+  // Phase 5 — retail drivers
+  sarb_repo:              { weak: 50,  moderate: 150, strong: 300 },  // basis points
+  sa_house_price_index:   { weak: 3,   moderate: 8,   strong: 15  },  // % change
+  sa_unemployment:        { weak: 50,  moderate: 150, strong: 300 },  // basis points
 };
 
 function prefillMagnitudePct(code: string, entry: PrismDriverEntry): number {
@@ -130,6 +149,11 @@ export function PrismPanel({
 }: PrismPanelProps) {
   const router = useRouter();
 
+  // Resolve the vertical from the cluster snapshot category field
+  const category = (clusterSnapshot as any)?.category?.toLowerCase?.() ?? "";
+  const verticalSlug = CATEGORY_TO_VERTICAL[category] ?? "insurance";
+  const DRIVER_META = DRIVER_META_BY_VERTICAL[verticalSlug] ?? DRIVER_META_BY_VERTICAL.insurance;
+
   const handleSimulate = () => {
     // Build the pre-fill payload. Only shock the drivers with a non-neutral
     // direction — neutral implies "no hypothesis", so we don't move the slider.
@@ -144,6 +168,7 @@ export function PrismPanel({
     const payload = {
       shocks,
       horizon_months: 12,
+      vertical_id: verticalSlug,
       source: {
         type: "threat_cluster" as const,
         title: clusterTitle,
