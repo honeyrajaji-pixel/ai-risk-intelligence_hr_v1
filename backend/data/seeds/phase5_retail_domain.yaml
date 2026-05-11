@@ -1,0 +1,15 @@
+# Phase 5 Sprint 1 — Retail Banking Domain row.
+# Inserted by alembic migration; this YAML is the source-of-truth for
+# the seed script that adds child rows.
+domain:
+  slug: retail_banking
+  name: Retail Banking
+  description: Personal lending portfolio — secured + unsecured + revolving
+  display_order: 20
+  is_vertical: true
+  default_t1_codes:
+    - sarb_repo
+    - sa_house_price_index
+    - sa_unemployment
+    - usd_zar
+    - gpr_index

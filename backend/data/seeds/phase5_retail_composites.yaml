@@ -1,0 +1,42 @@
+# composite_kri_rules rows — 9 total (each composite has 2-4 constituents).
+composite_rules:
+  - target_slug: retail_credit_loss_ratio
+    parts:
+      - constituent_slug: mortgage_npl_ratio
+        weight: 0.45
+        rationale: ABSA AR2024 retail book — mortgage share ~45%
+        literature_ref: ABSA AR2024 p.143
+      - constituent_slug: vehicle_npl_ratio
+        weight: 0.20
+        rationale: ABSA AR2024 retail book — vehicle share ~20%
+        literature_ref: ABSA AR2024 p.143
+      - constituent_slug: unsecured_npl_ratio
+        weight: 0.20
+        rationale: ABSA AR2024 retail book — unsecured share ~20%
+        literature_ref: ABSA AR2024 p.143
+      - constituent_slug: card_npl_ratio
+        weight: 0.15
+        rationale: ABSA AR2024 retail book — card share ~15%
+        literature_ref: ABSA AR2024 p.143
+
+  - target_slug: retail_provision_coverage
+    parts:
+      - constituent_slug: mortgage_ecl_coverage
+        weight: 0.50
+        rationale: Mortgage book dominates ECL coverage decisions
+        literature_ref: IFRS 9 / ABSA AR2024
+      - constituent_slug: retail_credit_loss_ratio
+        weight: -0.50
+        rationale: Coverage erodes proportionally as loss ratio rises (composite-on-composite, negative weight)
+        literature_ref: Spec §4.2
+
+  - target_slug: retail_capital_consumption
+    parts:
+      - constituent_slug: retail_credit_loss_ratio
+        weight: 0.60
+        rationale: Direct contribution to RWA via PD/LGD
+        literature_ref: SAM / Basel III
+      - constituent_slug: unsecured_balance_growth
+        weight: 0.40
+        rationale: Book growth drives EAD share of capital consumption
+        literature_ref: Basel III RWA proxy — Spec §4.2

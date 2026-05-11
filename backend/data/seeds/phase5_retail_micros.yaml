@@ -1,0 +1,185 @@
+# 13 DomainMicroVariable rows for the retail_banking domain.
+# Plus 3 composite KRIs (also DomainMicroVariable rows but referenced as
+# targets in composite_kri_rules).
+micros:
+  # ─ Mortgage ─
+  - slug: mortgage_npl_ratio
+    name: Mortgage NPL Ratio
+    category: mortgage
+    description: Non-performing loans as % of mortgage book
+    baseline_value: 3.8
+    baseline_unit: percent
+    kri_green_max: 4.5
+    kri_amber_max: 6.0
+    kri_direction: higher_is_worse
+    source_doc: NCR Consumer Credit Q4-24 (anchor)
+    source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
+    source_type: synthetic_anchored
+  - slug: mortgage_arrears_90d
+    name: Mortgage 90-day Arrears
+    category: mortgage
+    baseline_value: 2.1
+    baseline_unit: percent
+    kri_green_max: 2.5
+    kri_amber_max: 3.5
+    kri_direction: higher_is_worse
+    source_doc: NCR Consumer Credit Q4-24 (anchor)
+    source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
+    source_type: synthetic_anchored
+  - slug: mortgage_ltv_migration
+    name: Mortgage LTV > 90% Share
+    category: mortgage
+    baseline_value: 8.5
+    baseline_unit: percent
+    kri_green_max: 10.0
+    kri_amber_max: 13.0
+    kri_direction: higher_is_worse
+    source_doc: Derived from SA HPI anchor + ABSA AR2024 mortgage book mix
+    source_url: https://www.absa.africa/absaafrica/investor-relations/
+    source_type: synthetic_anchored
+  - slug: mortgage_ecl_coverage
+    name: Mortgage ECL Coverage Ratio
+    category: mortgage
+    baseline_value: 1.4
+    baseline_unit: percent
+    kri_green_max: 1.2
+    kri_amber_max: 1.0
+    kri_direction: higher_is_better
+    source_doc: ABSA AR2024 IFRS 9 ECL disclosure (anchor)
+    source_url: https://www.absa.africa/absaafrica/investor-relations/
+    source_type: synthetic_anchored
+  # ─ Vehicle ─
+  - slug: vehicle_npl_ratio
+    name: Vehicle Finance NPL
+    category: vehicle
+    baseline_value: 4.5
+    baseline_unit: percent
+    kri_green_max: 5.0
+    kri_amber_max: 6.5
+    kri_direction: higher_is_worse
+    source_doc: NCR Consumer Credit Q4-24 (anchor)
+    source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
+    source_type: synthetic_anchored
+  - slug: vehicle_arrears_30d
+    name: Vehicle 30-day Arrears
+    category: vehicle
+    baseline_value: 5.2
+    baseline_unit: percent
+    kri_green_max: 6.0
+    kri_amber_max: 8.0
+    kri_direction: higher_is_worse
+    source_doc: Anchored on StatsSA unemployment
+    source_url: https://www.statssa.gov.za/?page_id=1854&PPN=P0211
+    source_type: synthetic_anchored
+  - slug: vehicle_write_off_ratio
+    name: Vehicle Write-off Ratio
+    category: vehicle
+    baseline_value: 0.9
+    baseline_unit: percent
+    kri_green_max: 1.0
+    kri_amber_max: 1.5
+    kri_direction: higher_is_worse
+    source_doc: SAPS theft + repossession proxy (annual; flagged expert_prior in edges)
+    source_url: https://www.saps.gov.za/services/crimestats.php
+    source_type: synthetic_anchored
+  # ─ Unsecured ─
+  - slug: unsecured_npl_ratio
+    name: Unsecured NPL Ratio
+    category: unsecured
+    baseline_value: 9.5
+    baseline_unit: percent
+    kri_green_max: 11.0
+    kri_amber_max: 14.0
+    kri_direction: higher_is_worse
+    source_doc: NCR Consumer Credit Q4-24 — unsecured book health
+    source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
+    source_type: synthetic_anchored
+  - slug: unsecured_dsti
+    name: Debt-service-to-income
+    category: unsecured
+    baseline_value: 67.0
+    baseline_unit: percent
+    kri_green_max: 70.0
+    kri_amber_max: 80.0
+    kri_direction: higher_is_worse
+    source_doc: NCR + StatsSA disposable income (synthetic-anchored)
+    source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
+    source_type: synthetic_anchored
+  - slug: unsecured_balance_growth
+    name: Unsecured Balance Growth YoY
+    category: unsecured
+    baseline_value: 8.0
+    baseline_unit: percent
+    kri_green_max: 12.0
+    kri_amber_max: 18.0
+    kri_direction: higher_is_worse
+    source_doc: NCR Consumer Credit Q4-24 — unsecured book size
+    source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
+    source_type: synthetic_anchored
+  # ─ Credit Card ─
+  - slug: card_npl_ratio
+    name: Credit Card NPL Ratio
+    category: card
+    baseline_value: 6.8
+    baseline_unit: percent
+    kri_green_max: 8.0
+    kri_amber_max: 11.0
+    kri_direction: higher_is_worse
+    source_doc: NCR Consumer Credit Q4-24 (anchor)
+    source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
+    source_type: synthetic_anchored
+  - slug: card_revolver_rate
+    name: Credit Card Revolver Rate
+    category: card
+    baseline_value: 42.0
+    baseline_unit: percent
+    kri_green_max: 45.0
+    kri_amber_max: 55.0
+    kri_direction: higher_is_worse
+    source_doc: Anchored on SARB repo (behavioural prior)
+    source_url: https://www.resbank.co.za
+    source_type: synthetic_anchored
+  - slug: card_spend_velocity
+    name: Card Spend Velocity YoY
+    category: card
+    baseline_value: 6.0
+    baseline_unit: percent
+    kri_direction: mixed
+    source_doc: Anchored on StatsSA CPI (inversely correlated)
+    source_url: https://www.statssa.gov.za/?page_id=1854&PPN=P0141
+    source_type: synthetic_anchored
+
+composites:
+  - slug: retail_credit_loss_ratio
+    name: Retail Credit Loss Ratio (composite)
+    category: composite
+    baseline_value: 5.5
+    baseline_unit: percent
+    kri_green_max: 6.5
+    kri_amber_max: 9.0
+    kri_direction: higher_is_worse
+    source_doc: ABSA AR2024 retail credit book mix + NCR aggregate weighting
+    source_url: https://www.absa.africa/absaafrica/investor-relations/
+    source_type: synthetic_anchored
+  - slug: retail_provision_coverage
+    name: Retail Provision Coverage (composite)
+    category: composite
+    baseline_value: 1.3
+    baseline_unit: percent
+    kri_green_max: 1.1
+    kri_amber_max: 0.9
+    kri_direction: higher_is_better
+    source_doc: ABSA AR2024 IFRS 9 ECL disclosure
+    source_url: https://www.absa.africa/absaafrica/investor-relations/
+    source_type: synthetic_anchored
+  - slug: retail_capital_consumption
+    name: Retail Capital Consumption (composite)
+    category: composite
+    baseline_value: 100.0
+    baseline_unit: index
+    kri_green_max: 110.0
+    kri_amber_max: 125.0
+    kri_direction: higher_is_worse
+    source_doc: Derived RWA proxy — see spec §4.2
+    source_url: ./docs/plans/2026-05-11-phase-5-sprint-1-retail-vertical-design.md
+    source_type: synthetic_anchored

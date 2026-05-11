@@ -1,0 +1,175 @@
+# 20 macro_micro_links rows for the retail_banking domain.
+# rationale + literature_ref on every row.
+edges:
+  - driver: sarb_repo
+    target: mortgage_npl_ratio
+    curated: 0.18
+    lag: 3
+    rationale: BIS WP on rate-NPL transmission for secured consumer credit
+    literature_ref: BIS Working Paper 1024 (2022)
+    business_line: mortgage
+
+  - driver: sa_house_price_index
+    target: mortgage_ltv_migration
+    curated: -0.40
+    lag: 0
+    rationale: Falling HPI directly migrates loans into higher LTV buckets
+    literature_ref: SARB FSR Nov-24 §3.2
+    business_line: mortgage
+
+  - driver: sa_unemployment
+    target: mortgage_arrears_90d
+    curated: 0.55
+    lag: 6
+    rationale: Unemployment-driven default cohort effect — NCR aggregate fit
+    literature_ref: NCR Consumer Credit Q4-24
+    business_line: mortgage
+    fitted: 0.52
+    fit_r2: 0.41
+    fit_sample_n: 84
+
+  - driver: sa_cpi_yoy
+    target: mortgage_ecl_coverage
+    curated: 0.12
+    lag: 1
+    rationale: Inflation feeds into IFRS 9 ECL forward-looking adjustments
+    literature_ref: IFRS 9 / ABSA AR2024
+    business_line: mortgage
+
+  - driver: sarb_repo
+    target: vehicle_npl_ratio
+    curated: 0.22
+    lag: 3
+    rationale: Secured consumer credit transmission — slightly stronger than mortgage
+    literature_ref: BIS WP 1024 (2022)
+    business_line: vehicle
+    fitted: 0.19
+    fit_r2: 0.38
+    fit_sample_n: 84
+
+  - driver: sa_unemployment
+    target: vehicle_arrears_30d
+    curated: 0.40
+    lag: 3
+    rationale: Discretionary spending compression hits vehicle book first
+    literature_ref: NCR Consumer Credit Q4-24
+    business_line: vehicle
+
+  - driver: sa_unemployment
+    target: vehicle_write_off_ratio
+    curated: 0.35
+    lag: 9
+    rationale: Theft + repossession proxy — annual data, expert_prior pending monthly fit
+    literature_ref: SAPS crime stats (annual)
+    business_line: vehicle
+    is_expert_prior: true
+
+  - driver: sa_unemployment
+    target: unsecured_npl_ratio
+    curated: 0.70
+    lag: 6
+    rationale: Strongest unemployment-NPL elasticity in the book — unsecured cohort
+    literature_ref: NCR Consumer Credit Q4-24 unsecured book health
+    business_line: unsecured
+    fitted: 0.66
+    fit_r2: 0.55
+    fit_sample_n: 84
+
+  - driver: sa_cpi_yoy
+    target: unsecured_dsti
+    curated: 0.25
+    lag: 3
+    rationale: Real-income squeeze raises DSTI faster on unsecured cohort
+    literature_ref: NCR + StatsSA disposable income trend
+    business_line: unsecured
+
+  - driver: sarb_repo
+    target: unsecured_balance_growth
+    curated: -0.30
+    lag: 2
+    rationale: Rate hikes compress new unsecured demand within ~2 months
+    literature_ref: BIS WP on credit demand elasticity
+    business_line: unsecured
+
+  - driver: sarb_repo
+    target: unsecured_npl_ratio
+    curated: 0.12
+    lag: 6
+    rationale: Second-order rate effect on unsecured cohort (smaller than direct unemployment)
+    literature_ref: SARB FSR Nov-24
+    business_line: unsecured
+
+  - driver: sa_unemployment
+    target: card_npl_ratio
+    curated: 0.55
+    lag: 6
+    rationale: Card cohort defaults track unemployment with similar lag to unsecured
+    literature_ref: NCR Consumer Credit — credit card sub-book
+    business_line: card
+    fitted: 0.51
+    fit_r2: 0.46
+    fit_sample_n: 84
+
+  - driver: sa_cpi_yoy
+    target: card_revolver_rate
+    curated: 0.20
+    lag: 3
+    rationale: Inflation pushes revolving balances up as customers borrow against inflation gap
+    literature_ref: NCR + behavioural prior
+    business_line: card
+
+  - driver: sarb_repo
+    target: card_revolver_rate
+    curated: 0.30
+    lag: 2
+    rationale: Higher rates push more accounts into revolving status (behavioural)
+    literature_ref: SARB MPC notes Nov-24
+    business_line: card
+
+  - driver: sa_cpi_yoy
+    target: card_spend_velocity
+    curated: -0.18
+    lag: 1
+    rationale: High inflation pulls spend velocity down (real-spend compression)
+    literature_ref: StatsSA Retail Trade Sales
+    business_line: card
+
+  - driver: usd_zar
+    target: mortgage_ecl_coverage
+    curated: 0.05
+    lag: 6
+    rationale: Imported-inflation channel — modest second-order ECL impact
+    literature_ref: SARB FSR — inflation passthrough estimates
+    business_line: mortgage
+
+  - driver: usd_zar
+    target: unsecured_dsti
+    curated: 0.10
+    lag: 6
+    rationale: Imported goods inflation squeezes disposable income
+    literature_ref: StatsSA CPI components + SARB FX passthrough
+    business_line: unsecured
+
+  - driver: jse_allshare
+    target: mortgage_npl_ratio
+    curated: -0.08
+    lag: 0
+    rationale: Wealth effect — modest, SA stock-ownership is concentrated
+    literature_ref: SARB FSR + IMF FSAP SA
+    business_line: mortgage
+
+  - driver: sa_10y_bond_yield
+    target: mortgage_npl_ratio
+    curated: 0.10
+    lag: 6
+    rationale: Funding cost transmission — secondary channel beyond repo
+    literature_ref: BIS WP 1024 (2022)
+    business_line: mortgage
+
+  - driver: sa_10y_bond_yield
+    target: retail_capital_consumption
+    curated: 0.08
+    lag: 6
+    rationale: Risk-weighted asset pricing tracks long-end yield
+    literature_ref: Basel III RWA framework
+    business_line: composite
