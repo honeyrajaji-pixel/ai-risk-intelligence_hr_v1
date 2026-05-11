@@ -2,6 +2,7 @@ from app.models.base import Base, TimestampMixin
 from app.models.signal import RawSignal, SignalSource
 from app.models.risk import RiskItem, RiskCategory, RiskSubcategory
 from app.models.alert import Alert, AlertStatus
+from app.models.composite_kri import CompositeKriRule
 from app.models.entity import Entity, EntityType
 from app.models.source import DataSource
 from app.models.digest import DailyDigest
@@ -38,6 +39,7 @@ __all__ = [
     "RawSignal", "SignalSource",
     "RiskItem", "RiskCategory", "RiskSubcategory",
     "Alert", "AlertStatus",
+    "CompositeKriRule",
     "Entity", "EntityType",
     "DataSource",
     "DailyDigest",
