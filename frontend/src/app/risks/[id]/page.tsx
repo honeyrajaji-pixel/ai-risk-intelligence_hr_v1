@@ -5,7 +5,8 @@ import { useParams } from "next/navigation";
 import { useRiskStore } from "@/stores/useRiskStore";
 import Badge from "@/components/shared/Badge";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
-import type { DomainImpact } from "@/lib/types";
+import { SeverityBreakdownPanel } from "@/components/severity/SeverityBreakdownPanel";
+import type { DomainImpact, SeverityBreakdown } from "@/lib/types";
 import { RISK_CATEGORY_LABELS, SUBCATEGORY_LABELS } from "@/lib/constants";
 import { formatDateTime, formatDate } from "@/lib/utils";
 import Link from "next/link";
@@ -270,6 +271,14 @@ export default function RiskDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* 2.5 Severity breakdown panel — Phase 1 transparent rubric */}
+      <SeverityBreakdownPanel
+        riskId={risk.id}
+        severity={risk.severity}
+        severityStatus={(risk as any).severity_status}
+        breakdown={((risk as any).severity_breakdown as SeverityBreakdown | null) ?? null}
+      />
 
       {/* 3. Source Signal card */}
       {sourceSignal && (

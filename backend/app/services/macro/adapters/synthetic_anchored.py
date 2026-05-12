@@ -17,6 +17,7 @@ from app.services.macro.adapters.base import HistoricalAdapter, SeriesPoint
 # Per-target anchor mapping (kept in code rather than YAML so the algorithm
 # version + anchor choice ship together as a logical unit).
 _TARGET_TO_ANCHOR: Mapping[str, dict] = {
+    # ---- Retail-banking micros ----
     "mortgage_npl_ratio":         {"anchor": "ncr_consumer_credit_health",  "baseline": 3.8,  "scale": 1.0},
     "mortgage_arrears_90d":       {"anchor": "ncr_consumer_credit_health",  "baseline": 2.1,  "scale": 1.0},
     "mortgage_ltv_migration":     {"anchor": "sa_house_price_index",        "baseline": 8.5,  "scale": -1.0},
@@ -33,6 +34,24 @@ _TARGET_TO_ANCHOR: Mapping[str, dict] = {
     # House Price Index itself — anchored to a long-run trend; the
     # FNB/ABSA HPI license substitutes this when procured.
     "sa_house_price_index":       {"anchor": "sa_cpi_yoy",                  "baseline": 100.0, "scale": 0.6},
+
+    # ---- Insurance micros ----
+    # Each insurance micro is anchored to its dominant macro driver from the
+    # macro_micro_links table. Scale captures direction: +1 = co-moves with
+    # anchor, -1 = inverse. Baselines mirror MicroVariableBaseline.value.
+    "motor_claims_severity":      {"anchor": "sa_cpi_yoy",                  "baseline": 38500.0, "scale": 1.0},
+    "motor_claims_frequency":     {"anchor": "sa_unemployment",             "baseline": 13.2,    "scale": 1.0},
+    "vehicle_theft_loss_ratio":   {"anchor": "sa_unemployment",             "baseline": 6.8,     "scale": 1.0},
+    "motor_combined_ratio":       {"anchor": "sa_cpi_yoy",                  "baseline": 96.5,    "scale": 1.0},
+    "property_repair_cost_index": {"anchor": "sa_cpi_yoy",                  "baseline": 108.5,   "scale": 1.0},
+    "property_combined_ratio":    {"anchor": "sa_cpi_yoy",                  "baseline": 92.0,    "scale": 1.0},
+    "reinsurance_cost_passthrough":{"anchor": "usd_zar",                    "baseline": 18.5,    "scale": 1.0},
+    "life_liability_value":       {"anchor": "sa_10y_bond_yield",           "baseline": 100.0,   "scale": -1.0},
+    "life_asset_value":           {"anchor": "jse_allshare",                "baseline": 100.0,   "scale": 1.0},
+    "life_solvency_capital_ratio":{"anchor": "sa_10y_bond_yield",           "baseline": 165.0,   "scale": 1.0},
+    "life_lapse_rate":            {"anchor": "sa_unemployment",             "baseline": 9.5,     "scale": 1.0},
+    "investment_portfolio_yield": {"anchor": "sa_repo_rate",                "baseline": 8.4,     "scale": 1.0},
+    "operating_expense_ratio":    {"anchor": "sa_cpi_yoy",                  "baseline": 28.0,    "scale": 1.0},
 }
 
 _ALGO_VERSION = "v1"

@@ -75,4 +75,13 @@ class RiskItem(Base, TimestampMixin):
     internal_refs_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
     regulatory_refs_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
+    # Phase 1 transparent severity rubric. `severity_breakdown_json` holds
+    # the 6-component scores + weights + rationale + composed final. NULL
+    # for legacy rows that haven't been re-scored. `severity_status` gates
+    # the HITL review queue — see services/severity_rubric.py.
+    severity_breakdown_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    severity_status: Mapped[str] = mapped_column(
+        String(24), default="auto", server_default="auto", index=True
+    )
+
     raw_signal = relationship("RawSignal", lazy="selectin")

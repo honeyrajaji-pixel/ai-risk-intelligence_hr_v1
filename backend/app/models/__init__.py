@@ -18,6 +18,18 @@ from app.models.regulation import Regulation
 from app.models.scenario import Scenario
 from app.models.user import User, UserRole
 from app.models.audit_log import AuditLog
+from app.models.severity_audit import SeverityAuditLog
+from app.models.retail_kpi import (
+    RetailKPI,
+    RetailKPIObservation,
+    MacroKPILink,
+    Product,
+    Portfolio,
+    Portfolio2,
+    CustomerType,
+    MOBBucket,
+    RCBucket,
+)
 from app.models.vertical_shockable import VerticalUserShockable
 from app.models.macro import (
     MacroVariable,
@@ -56,6 +68,9 @@ __all__ = [
     "Scenario",
     "User", "UserRole",
     "AuditLog",
+    "SeverityAuditLog",
+    "RetailKPI", "RetailKPIObservation", "MacroKPILink",
+    "Product", "Portfolio", "Portfolio2", "CustomerType", "MOBBucket", "RCBucket",
     "MacroVariable", "MacroSeriesPoint",
     "MacroLink", "MacroMicroLink",
     "MicroVariableBaseline",

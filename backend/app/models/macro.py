@@ -232,6 +232,13 @@ class ShockRun(Base):
     # JSON: {"<micro_slug>": [{"t": 0, "v": 96.5, "delta_pct": 0.0, "kri_status": "green"}, ...]}
     micro_results_json: Mapped[dict] = mapped_column(JSON)
 
+    # JSON: {"<kpi_slug>": [{"t": 0, "v": 4.0, "delta_pp": 0.0, "band": "amber",
+    #                         "baseline": 3.65, "min_acceptable": 0.3,
+    #                         "max_acceptable": 7.0}, ...]}
+    # Mirrors the micro_results shape but for the portfolio-level KPI catalogue.
+    # Cascaded from macro deltas via macro_kpi_links elasticities.
+    kpi_results_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
     # Headline numbers for the CRO card
     summary_json: Mapped[dict] = mapped_column(JSON)
 

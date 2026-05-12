@@ -115,14 +115,69 @@ def persist_orchestrator_result(
             triggers=_inf.triggers[:5],
         )
 
+    # Phase 1 transparent severity rubric. Replaces the single-shot LLM
+    # score that pre-Phase-1 callers stored verbatim into RiskItem.severity.
+    # The rubric is a pure function over the data we already have; it stores
+    # the decomposed breakdown so analysts can audit (and override) any
+    # component via /api/v1/risks/{id}/severity-breakdown.
+    from app.services.severity_rubric import score_risk as _rubric_score
+
+    _source_name = None
+    _source_tier = None
+    _source_rel = None
+    if raw_signal:
+        _source_name = getattr(raw_signal, "source_name", None) or getattr(raw_signal, "source", None)
+        _meta = raw_signal.metadata_json or {}
+        _source_tier = _meta.get("source_tier")
+        _source_rel = _meta.get("source_reliability")
+
+    # Vertical hint: prefer category_hint when present, then category itself.
+    # Maps category → vertical for the rubric (so a credit cluster uses the
+    # retail_banking category table).
+    _CATEGORY_TO_VERTICAL = {
+        "credit": "retail_banking",
+        "fraud": "retail_banking",
+        "climate": "insurance",
+        "cyber": "insurance",
+        "market": "insurance",
+        "operational": "insurance",
+        "model": "insurance",
+        "regulatory": "insurance",
+    }
+    _vertical_hint = _CATEGORY_TO_VERTICAL.get(category_str, "insurance")
+
+    _published = raw_signal.published_at if raw_signal else None
+    _rubric = _rubric_score(
+        category=category_str,
+        title=final_risk_item.get("title"),
+        summary=final_risk_item.get("summary"),
+        entities=entities_json,
+        sentiment=final_risk_item.get("sentiment", 0.0),
+        source_tier=_source_tier,
+        source_reliability=_source_rel,
+        source_name=_source_name,
+        regions=_inf.regions,
+        published_at=_published,
+        vertical=_vertical_hint,
+        # Phase C — drives the product-aware retail category adjustment +
+        # taxi/minibus entity bump.
+        subcategory=final_risk_item.get("subcategory"),
+    )
+
+    # Severity = rubric final. Status auto-goes to pending_review for ≥ 8;
+    # everything else publishes automatically. Analysts can adjust via the
+    # PATCH override endpoint and the audit log captures every change.
+    _final_sev = _rubric.final_score
+    _status = "pending_review" if _final_sev >= 8 else "auto"
+
     risk_item = RiskItem(
         id=uuid4(),
         raw_signal_id=raw_signal_id,
-        published_at=raw_signal.published_at if raw_signal else None,
+        published_at=_published,
         category=category,
         subcategory=final_risk_item.get("subcategory"),
         tags_json=final_risk_item.get("tags", []),
-        severity=final_risk_item.get("severity", 5),
+        severity=_final_sev,
         confidence=final_risk_item.get("confidence", 0.7),
         title=final_risk_item.get("title", "Untitled Risk")[:512],
         summary=final_risk_item.get("summary", ""),
@@ -133,11 +188,16 @@ def persist_orchestrator_result(
         agent_used=final_risk_item.get("agent_used", "unknown"),
         domain_scores_json=domain_scores,
         domain_impacts_json=domain_impacts,
+        severity_breakdown_json=_rubric.to_dict(),
+        severity_status=_status,
         processing_metadata={
             "raw_result": {k: v for k, v in final_risk_item.items() if k != "entities"},
             "impact_assessment": impact_assessment,
             "recommended_actions": recommended_actions or [],
             "urgency": urgency,
+            # Audit hook: keep the original LLM-derived score so we can
+            # compare rubric vs LLM drift after a few hundred signals.
+            "llm_severity_hint": final_risk_item.get("severity"),
             **(
                 {"category_override": _category_override_applied}
                 if _category_override_applied

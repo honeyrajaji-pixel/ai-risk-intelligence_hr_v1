@@ -14,6 +14,7 @@
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, ArrowDownRight, Minus, ExternalLink, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useContextStore } from "@/stores/useContextStore";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -30,12 +31,24 @@ export interface PrismDriverEntry {
 
 export interface MacroImplications {
   region: string;                             // e.g. "south_africa"
-  drivers: Record<string, PrismDriverEntry>;  // keyed by macro variable code
+  drivers: Record<string, PrismDriverEntry>;  // legacy field — category-natural vertical's block
+  /** Per-vertical driver blocks. Backend populates one entry per known
+   *  vertical (insurance, retail_banking) so the panel can switch which
+   *  block to render based on the user's active top-bar vertical without
+   *  losing context when the cluster's category-natural vertical differs. */
+  drivers_by_vertical?: Record<string, Record<string, PrismDriverEntry>>;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Display metadata — maps driver codes to human labels + order, per vertical.
 // Keep in sync with backend `SA_DRIVER_CODES` in services/macro/implications.py.
+//
+// Sprint 5+ semantics: the Prism panel and the "Simulate" hand-off both follow
+// the USER'S active vertical (top-bar VerticalSwitcher → useContextStore.
+// selectedVertical), NOT the cluster's category-derived vertical. Reasoning:
+// if a credit-risk analyst is sitting on Insurance vertical and clicks
+// Simulate, they expect the Insurance simulator. CATEGORY_TO_VERTICAL is
+// kept for the (now defunct) prefill-time fallback only.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const CATEGORY_TO_VERTICAL: Record<string, string> = {
@@ -53,25 +66,35 @@ const DRIVER_META_BY_VERTICAL: Record<string, { code: string; label: string; hin
     { code: "global_reins_index", label: "Global Reins. Pricing", hint: "Guy Carp RoL" },
   ],
   retail_banking: [
-    { code: "sarb_repo",            label: "SARB Repo Rate",    hint: "bps change" },
+    { code: "sarb_repo",            label: "SARB Repo Rate",    hint: "additive pp (e.g. +1.5 = 150bp hike)" },
     { code: "sa_house_price_index", label: "SA House Prices",   hint: "% y/y" },
-    { code: "sa_unemployment",      label: "SA Unemployment",   hint: "bps change" },
+    { code: "sa_unemployment",      label: "SA Unemployment",   hint: "additive pp jump" },
     { code: "usd_zar",              label: "USD/ZAR",           hint: "up = ZAR weaker" },
+    { code: "gpr_index",            label: "GPR Index",         hint: "Geopolitical Risk" },
   ],
 };
 
-// Qualitative magnitude → default pre-fill shock percentage for each driver.
+// Qualitative magnitude → default pre-fill shock value for each driver.
 // Signs are applied from direction: up → +, down → -, neutral → 0.
-// These are intentionally modest — users can dial them up on the shock page.
+//
+// IMPORTANT — UNITS: the simulator (`simulator.py:322-329`) treats `delta_pct`
+// for percent-unit variables (sarb_repo, sa_unemployment, sa_cpi_yoy, etc.)
+// as ADDITIVE percentage-POINTS, not as a relative percentage change. So the
+// numbers below for those two codes are in percentage points (= bps / 100).
+// For index / FX / commodity variables the same `delta_pct` field is treated
+// multiplicatively (baseline × (1 + delta_pct/100)) — those entries stay
+// expressed as relative %.
 const MAGNITUDE_DEFAULT_PCT: Record<string, Record<Exclude<PrismMagnitude, null>, number>> = {
-  brent_crude:            { weak: 5,   moderate: 15,  strong: 30  },
-  gpr_index:              { weak: 10,  moderate: 25,  strong: 50  },
-  usd_zar:                { weak: 3,   moderate: 8,   strong: 15  },
-  global_reins_index:     { weak: 5,   moderate: 12,  strong: 25  },
+  brent_crude:            { weak: 5,    moderate: 15,  strong: 30  },  // % relative
+  gpr_index:              { weak: 10,   moderate: 25,  strong: 50  },  // % relative
+  usd_zar:                { weak: 3,    moderate: 8,   strong: 15  },  // % relative
+  global_reins_index:     { weak: 5,    moderate: 12,  strong: 25  },  // % relative
   // Phase 5 — retail drivers
-  sarb_repo:              { weak: 50,  moderate: 150, strong: 300 },  // basis points
-  sa_house_price_index:   { weak: 3,   moderate: 8,   strong: 15  },  // % change
-  sa_unemployment:        { weak: 50,  moderate: 150, strong: 300 },  // basis points
+  // sarb_repo is in `percent` units → additive. 50bp = +0.5pp, 300bp = +3pp.
+  sarb_repo:              { weak: 0.5,  moderate: 1.5, strong: 3.0 },
+  sa_house_price_index:   { weak: 3,    moderate: 8,   strong: 15  },  // index → % relative
+  // sa_unemployment is in `percent` units → additive percentage-point jump.
+  sa_unemployment:        { weak: 0.5,  moderate: 1.5, strong: 3.0 },
 };
 
 function prefillMagnitudePct(code: string, entry: PrismDriverEntry): number {
@@ -149,17 +172,27 @@ export function PrismPanel({
 }: PrismPanelProps) {
   const router = useRouter();
 
-  // Resolve the vertical from the cluster snapshot category field
-  const category = (clusterSnapshot as any)?.category?.toLowerCase?.() ?? "";
-  const verticalSlug = CATEGORY_TO_VERTICAL[category] ?? "insurance";
+  // Follow the USER'S active vertical (top-bar VerticalSwitcher), not the
+  // cluster category. A "credit" cluster Simulate-clicked while sitting on
+  // Insurance should simulate under Insurance — and vice versa. The driver
+  // grid and the prefill shock codes both follow this selection.
+  const selectedVertical = useContextStore((s) => s.selectedVertical);
+  const verticalSlug = selectedVertical || "insurance";
   const DRIVER_META = DRIVER_META_BY_VERTICAL[verticalSlug] ?? DRIVER_META_BY_VERTICAL.insurance;
+
+  // Prefer the per-vertical block when the backend computed both (new path);
+  // fall back to the legacy `drivers` field for briefs cached before the
+  // dual-vertical enrichment shipped. After the next brief regen, every
+  // cluster carries `drivers_by_vertical` and this fallback is moot.
+  const driversForVertical: Record<string, PrismDriverEntry> =
+    implications.drivers_by_vertical?.[verticalSlug] ?? implications.drivers;
 
   const handleSimulate = () => {
     // Build the pre-fill payload. Only shock the drivers with a non-neutral
     // direction — neutral implies "no hypothesis", so we don't move the slider.
     const shocks: Record<string, number> = {};
     for (const { code } of DRIVER_META) {
-      const entry = implications.drivers[code];
+      const entry = driversForVertical[code];
       if (!entry) continue;
       const pct = prefillMagnitudePct(code, entry);
       if (pct !== 0) shocks[code] = pct;
@@ -189,7 +222,7 @@ export function PrismPanel({
 
   // Gate the button: if every driver is neutral there's nothing to simulate.
   const hasActionable = DRIVER_META.some(({ code }) => {
-    const e = implications.drivers[code];
+    const e = driversForVertical[code];
     return e && e.direction !== "neutral";
   });
 
@@ -214,8 +247,15 @@ export function PrismPanel({
 
       <div className="space-y-1.5">
         {DRIVER_META.map(({ code, label, hint }) => {
-          const entry = implications.drivers[code];
-          if (!entry) return null;
+          // Fall back to a neutral row when the cluster's implications were
+          // computed for a different vertical (only happens on legacy briefs
+          // generated before the dual-vertical enrichment shipped).
+          const entry =
+            driversForVertical[code] ?? {
+              direction: "neutral" as const,
+              magnitude: null,
+              rationale: "Not material for this cluster category",
+            };
           return <DriverRow key={code} label={label} hint={hint} entry={entry} />;
         })}
       </div>

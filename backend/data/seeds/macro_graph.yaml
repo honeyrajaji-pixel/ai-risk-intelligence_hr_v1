@@ -126,6 +126,103 @@ macro_links:
       next 1/1 or 1/4 renewal. Six-month lag captures the renewal cycle.
     literature_ref: "Guy Carpenter post-event renewal commentary 2017-2024"
 
+  # ---- Retail-banking transmission chains (Phase 5) ----
+  # The five retail T1 shockables (sarb_repo, sa_house_price_index,
+  # sa_unemployment, usd_zar, gpr_index) need a richer DAG to reach the
+  # consumer-credit book micros. The edges below close the chains:
+  #   CPI -> SARB -> 10Y -> JSE (Taylor + term structure)
+  #   Unemployment -> CPI (Phillips); Unemployment -> HPI (housing demand)
+  #   SARB -> HPI (mortgage rate channel)
+  #   FX & GPR -> 10Y (term premium); FX -> HPI (imported construction)
+
+  - driver: sa_cpi_yoy
+    target: sarb_repo
+    elasticity_curated: 1.5
+    lag_months: 2
+    rationale: |
+      Mirror of the sa_cpi_yoy -> sa_repo_rate edge for the retail-banking
+      vertical, which carries sarb_repo as its policy-rate node. SARB
+      monetary policy reaction function approximates a Taylor rule with
+      coefficient ~1.5 on inflation deviation from the 4.5% mid-point of the
+      3-6% target band. SARB MPC meets every two months on average.
+    literature_ref: "Taylor (1993); SARB Monetary Policy Review (semi-annual)"
+
+  - driver: sarb_repo
+    target: sa_10y_bond_yield
+    elasticity_curated: 0.45
+    lag_months: 0
+    rationale: |
+      Front-end policy moves transmit to the long end with attenuation due
+      to term premium dynamics and global yield correlation. Empirically
+      ~45% of policy moves end up in 10Y nominal yield over the cycle.
+      Mirror of sa_repo_rate -> sa_10y_bond_yield for the retail vertical.
+    literature_ref: "SARB Quarterly Bulletin yield-curve analyses"
+
+  - driver: sa_unemployment
+    target: sa_cpi_yoy
+    elasticity_curated: -0.20
+    lag_months: 3
+    rationale: |
+      Phillips-curve channel: labour-market slack damps wage and unit-cost
+      pressures. SA estimates are flatter than DM peers (~-0.2 to -0.3 per
+      percentage point of unemployment) due to structural unemployment and
+      collective-bargaining wage rigidity. Sign is negative.
+    literature_ref: "SARB OBEN/22/01 (Phillips-curve flatness in SA); Kumo & Loewald (2018) Economic Modelling"
+
+  - driver: sarb_repo
+    target: sa_house_price_index
+    elasticity_curated: -0.35
+    lag_months: 9
+    rationale: |
+      Mortgage-rate channel: SARB hikes flow into prime within one MPC cycle,
+      raising mortgage instalments and compressing housing affordability.
+      Empirical SA estimates show ~-0.3 to -0.4 elasticity of HPI to repo
+      over a 9-12 month transmission window.
+    literature_ref: "SARB FSR Nov-2024 sec. 3 (mortgage-affordability sensitivity); Lightstone HPI vs prime regressions"
+
+  - driver: sa_unemployment
+    target: sa_house_price_index
+    elasticity_curated: -0.20
+    lag_months: 6
+    rationale: |
+      Labour-market deterioration suppresses housing demand on two channels:
+      (1) reduced ability to qualify for new mortgage credit, (2) forced
+      sales from existing homeowners losing income. SA HPI vs unemployment
+      regressions show ~-0.2 over a 6-month horizon.
+    literature_ref: "NCR Consumer Credit Q4-24 housing-market commentary; SARB FSR Nov-24"
+
+  - driver: usd_zar
+    target: sa_house_price_index
+    elasticity_curated: 0.08
+    lag_months: 6
+    rationale: |
+      Imported-construction-materials channel (cement additives, steel,
+      electrical, roofing, fittings — collectively ~25-30% of new-build
+      cost). ZAR weakness lifts the cost-side of construction with a
+      6-month lag through builder contracts and BCI repricing.
+    literature_ref: "BER Building Cost Index methodology; SAFCEC quarterly construction-cost report"
+
+  - driver: usd_zar
+    target: sa_10y_bond_yield
+    elasticity_curated: 0.05
+    lag_months: 0
+    rationale: |
+      Sovereign term-premium channel: ZAR weakness widens SA-vs-DM yield
+      spreads as foreign holders demand compensation. Effect is contained
+      (~5 bps per 1% USD-ZAR move) because monetary-credibility anchor
+      partly offsets currency drift in bond pricing.
+    literature_ref: "SARB FX Pass-Through to Domestic Yields (WP/20/03); IMF Article IV 2024 SA"
+
+  - driver: gpr_index
+    target: sa_10y_bond_yield
+    elasticity_curated: 0.08
+    lag_months: 0
+    rationale: |
+      Geopolitical-risk premium on EM sovereign debt. Caldara-Iacoviello GPR
+      panel estimates ~8% pass-through to EM 10Y nominal yields per doubling
+      of the GPR index. SA is mid-pack in EM bond-spread sensitivity.
+    literature_ref: "Caldara & Iacoviello (2018), AER; IMF GFSR Oct-2024 EM-spread analysis"
+
 
 # ============================================================
 # MACRO -> MICRO (Insurance) LINKS

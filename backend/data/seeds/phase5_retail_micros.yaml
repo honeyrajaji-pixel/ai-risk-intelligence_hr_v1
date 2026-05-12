@@ -12,6 +12,7 @@ micros:
     kri_green_max: 4.5
     kri_amber_max: 6.0
     kri_direction: higher_is_worse
+    composes_kpi_slug: npl_ratio_90dpd_12m
     source_doc: NCR Consumer Credit Q4-24 (anchor)
     source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
     source_type: synthetic_anchored
@@ -23,6 +24,7 @@ micros:
     kri_green_max: 2.5
     kri_amber_max: 3.5
     kri_direction: higher_is_worse
+    composes_kpi_slug: arrears_90dpd_6m
     source_doc: NCR Consumer Credit Q4-24 (anchor)
     source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
     source_type: synthetic_anchored
@@ -34,6 +36,8 @@ micros:
     kri_green_max: 10.0
     kri_amber_max: 13.0
     kri_direction: higher_is_worse
+    # Behavioural — no parent KPI. This is a collateral-haircut leading
+    # indicator unique to the mortgage book.
     source_doc: Derived from SA HPI anchor + ABSA AR2024 mortgage book mix
     source_url: https://www.absa.africa/absaafrica/investor-relations/
     source_type: synthetic_anchored
@@ -45,6 +49,7 @@ micros:
     kri_green_max: 1.2
     kri_amber_max: 1.0
     kri_direction: higher_is_better
+    composes_kpi_slug: ecl_coverage
     source_doc: ABSA AR2024 IFRS 9 ECL disclosure (anchor)
     source_url: https://www.absa.africa/absaafrica/investor-relations/
     source_type: synthetic_anchored
@@ -57,6 +62,7 @@ micros:
     kri_green_max: 5.0
     kri_amber_max: 6.5
     kri_direction: higher_is_worse
+    composes_kpi_slug: npl_ratio_90dpd_12m
     source_doc: NCR Consumer Credit Q4-24 (anchor)
     source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
     source_type: synthetic_anchored
@@ -68,6 +74,7 @@ micros:
     kri_green_max: 6.0
     kri_amber_max: 8.0
     kri_direction: higher_is_worse
+    composes_kpi_slug: arrears_30dpd_6m
     source_doc: Anchored on StatsSA unemployment
     source_url: https://www.statssa.gov.za/?page_id=1854&PPN=P0211
     source_type: synthetic_anchored
@@ -79,6 +86,7 @@ micros:
     kri_green_max: 1.0
     kri_amber_max: 1.5
     kri_direction: higher_is_worse
+    composes_kpi_slug: loan_loss_ratio
     source_doc: SAPS theft + repossession proxy (annual; flagged expert_prior in edges)
     source_url: https://www.saps.gov.za/services/crimestats.php
     source_type: synthetic_anchored
@@ -91,6 +99,7 @@ micros:
     kri_green_max: 11.0
     kri_amber_max: 14.0
     kri_direction: higher_is_worse
+    composes_kpi_slug: npl_ratio_90dpd_12m
     source_doc: NCR Consumer Credit Q4-24 — unsecured book health
     source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
     source_type: synthetic_anchored
@@ -125,6 +134,7 @@ micros:
     kri_green_max: 8.0
     kri_amber_max: 11.0
     kri_direction: higher_is_worse
+    composes_kpi_slug: npl_ratio_90dpd_12m
     source_doc: NCR Consumer Credit Q4-24 (anchor)
     source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
     source_type: synthetic_anchored
@@ -144,42 +154,92 @@ micros:
     category: card
     baseline_value: 6.0
     baseline_unit: percent
-    kri_direction: mixed
+    # Card-spend velocity = YoY change in card transactional volume / outstanding
+    # balance. Higher = healthier transactional book + interchange revenue.
+    # Lower = customers cutting discretionary spend or revolving more (stress).
+    # Bands: green ≥ 4% (real-terms growth above SARB target inflation midpoint),
+    # amber 0-4% (real-terms contraction), red < 0% (nominal contraction).
+    kri_green_max: 4.0
+    kri_amber_max: 0.0
+    kri_direction: higher_is_better
     source_doc: Anchored on StatsSA CPI (inversely correlated)
     source_url: https://www.statssa.gov.za/?page_id=1854&PPN=P0141
     source_type: synthetic_anchored
 
-composites:
-  - slug: retail_credit_loss_ratio
-    name: Retail Credit Loss Ratio (composite)
-    category: composite
-    baseline_value: 5.5
+  # ── Phase F gap-fill: per-product approval rates ──────────────────
+  # All four compose the aggregate `approval_rate` KPI. Bands are tighter
+  # than the KPI's 15-32% range — products differ on natural pass rate
+  # (mortgage policy is the strictest; cards are the most permissive).
+  - slug: mortgage_approval_rate
+    name: Mortgage Approval Rate
+    category: mortgage
+    baseline_value: 22.0
     baseline_unit: percent
-    kri_green_max: 6.5
-    kri_amber_max: 9.0
-    kri_direction: higher_is_worse
-    source_doc: ABSA AR2024 retail credit book mix + NCR aggregate weighting
-    source_url: https://www.absa.africa/absaafrica/investor-relations/
-    source_type: synthetic_anchored
-  - slug: retail_provision_coverage
-    name: Retail Provision Coverage (composite)
-    category: composite
-    baseline_value: 1.3
-    baseline_unit: percent
-    kri_green_max: 1.1
-    kri_amber_max: 0.9
+    # higher_is_better with green_max < baseline so baseline (22%) sits comfortably
+    # in green. Drops under stress (rate hikes, unemployment) flip amber/red.
+    kri_green_max: 20.0
+    kri_amber_max: 12.0
     kri_direction: higher_is_better
-    source_doc: ABSA AR2024 IFRS 9 ECL disclosure
+    composes_kpi_slug: approval_rate
+    source_doc: ABSA mortgage origination policy (curated prior)
     source_url: https://www.absa.africa/absaafrica/investor-relations/
     source_type: synthetic_anchored
-  - slug: retail_capital_consumption
-    name: Retail Capital Consumption (composite)
-    category: composite
-    baseline_value: 100.0
-    baseline_unit: index
-    kri_green_max: 110.0
-    kri_amber_max: 125.0
-    kri_direction: higher_is_worse
-    source_doc: Derived RWA proxy — see spec §4.2
-    source_url: ./docs/plans/2026-05-11-phase-5-sprint-1-retail-vertical-design.md
+  - slug: vehicle_approval_rate
+    name: Vehicle Finance Approval Rate
+    category: vehicle
+    baseline_value: 32.0
+    baseline_unit: percent
+    kri_green_max: 28.0
+    kri_amber_max: 18.0
+    kri_direction: higher_is_better
+    composes_kpi_slug: approval_rate
+    source_doc: AVAF/Ford origination policy
+    source_url: https://www.absa.africa/absaafrica/investor-relations/
     source_type: synthetic_anchored
+  - slug: unsecured_approval_rate
+    name: Personal Loan Approval Rate
+    category: unsecured
+    baseline_value: 25.0
+    baseline_unit: percent
+    kri_green_max: 22.0
+    kri_amber_max: 14.0
+    kri_direction: higher_is_better
+    composes_kpi_slug: approval_rate
+    source_doc: NCR + ABSA unsecured credit policy
+    source_url: https://www.ncr.org.za/index.php/statistics/consumer-credit-market-report
+    source_type: synthetic_anchored
+  - slug: card_approval_rate
+    name: Credit Card Approval Rate
+    category: card
+    baseline_value: 38.0
+    baseline_unit: percent
+    kri_green_max: 33.0
+    kri_amber_max: 22.0
+    kri_direction: higher_is_better
+    composes_kpi_slug: approval_rate
+    source_doc: Card-origination policy (curated prior)
+    source_url: https://www.absa.africa/absaafrica/investor-relations/
+    source_type: synthetic_anchored
+
+  # ── Phase F gap-fill: mortgage payment-to-income (behavioural) ───
+  # Mortgage analogue of unsecured_dsti. Behavioural leading indicator
+  # for the secured book; no parent KPI.
+  - slug: mortgage_pti
+    name: Mortgage Payment-to-Income
+    category: mortgage
+    baseline_value: 28.0
+    baseline_unit: percent
+    kri_green_max: 30.0
+    kri_amber_max: 38.0
+    kri_direction: higher_is_worse
+    source_doc: NCR affordability assessment regulations + SARB FSR
+    source_url: https://www.ncr.org.za/
+    source_type: synthetic_anchored
+
+# Phase F: composite retail KRIs (retail_credit_loss_ratio,
+# retail_provision_coverage, retail_capital_consumption) have been retired.
+# They were exact duplicates of the new retail KPIs loan_loss_ratio,
+# ecl_coverage, and rorc-shaped capital — see docs/plans for migration
+# notes. Cleanup is performed by app.scripts.retire_composite_kris.
+
+composites: []

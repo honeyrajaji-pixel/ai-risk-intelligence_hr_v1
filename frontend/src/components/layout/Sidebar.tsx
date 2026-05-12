@@ -13,7 +13,6 @@ import {
   Radio,
   Activity,
   Upload,
-  FileText,
   MessageSquare,
   Rss,
   Shield,
@@ -60,22 +59,22 @@ const navigation: NavItem[] = [
     icon: ShieldAlert,
     children: [
       { name: "Risks", href: "/risks", icon: AlertTriangle },
-      // Hidden for now — pages still reachable by URL
-      // { name: "Alerts", href: "/alerts", icon: Bell },
+      // Surfaced for the Phase-1 severity-rubric HITL workflow:
+      // analysts review pending_review items on /alerts.
+      { name: "Alerts & Review", href: "/alerts", icon: Bell },
       // { name: "Watchlist", href: "/watchlist", icon: Eye },
+      // Unified KPI + KRI monitor — consolidates the retired /retail-kpi
+      // page and /risk-appetite into a single 2-level view.
       { name: "Risk Appetite", href: "/risk-appetite", icon: Gauge },
     ],
   },
   { name: "Risk Summary", href: "/risk-summary", icon: LayoutDashboard },
-  {
-    name: "Risk Briefing",
-    href: "/risk-briefing",
-    icon: FileText,
-    children: [
-      { name: "Recent Trends", href: "/risk-briefing/recent-trends", icon: TrendingUp },
-      { name: "Clustering for Risk", href: "/risk-briefing/clustering", icon: Shield },
-    ],
-  },
+  // Risk Briefing parent was retired — its two sub-pages now sit at the top
+  // level for a flatter, faster nav. Routes are unchanged so external links
+  // (dashboard widgets, bookmarks) continue to resolve via the redirect at
+  // /risk-briefing/page.tsx.
+  { name: "Recent Trends", href: "/risk-briefing/recent-trends", icon: TrendingUp },
+  { name: "Clustering for Risk", href: "/risk-briefing/clustering", icon: Shield },
   {
     name: "Scenarios",
     href: "/scenarios",

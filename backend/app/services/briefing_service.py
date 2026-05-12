@@ -13,9 +13,15 @@ from app.models.alert import Alert, AlertStatus
 from app.models.intelligence_brief import IntelligenceBrief
 from app.services.region_filter import apply_region_filter
 from app.services.macro.implications import (
+    CATEGORY_TO_DOMAIN,
     cluster_is_sa_relevant,
     generate_implications,
 )
+
+# Verticals we compute implications for on every cluster. Mirrors
+# KNOWN_VERTICALS in implications.py but kept literal here so adding a
+# vertical needs an explicit code change rather than a silent expansion.
+_ENRICH_VERTICALS: tuple[str, ...] = ("insurance", "retail_banking")
 
 logger = structlog.get_logger()
 
@@ -26,10 +32,17 @@ def _enrich_clusters_with_implications(
 ) -> None:
     """Attach Prism macro implications to SA-relevant clusters (in-place).
 
-    Non-SA clusters are skipped; the field is simply absent. Enrichment runs
-    synchronously — cheap for rule hits, a few LLM calls for fallbacks. The
-    whole brief generation is already an offline job, so the extra latency is
-    acceptable and the result is cached inside clusters_json.
+    Computes BOTH verticals' implications per cluster (insurance +
+    retail_banking) and stores them under `drivers_by_vertical`. The
+    legacy `drivers` field is also populated for backward compatibility
+    — it holds the cluster's category-natural vertical's block (same
+    behaviour as pre-multi-vertical).
+
+    Non-SA clusters are skipped; the field is simply absent. Brief
+    generation is already an offline job, so the 2x LLM cost for
+    rule-less categories is acceptable. Rule-covered categories
+    (climate/cyber/credit/fraud) avoid the LLM on at least one of the
+    two vertical calls.
     """
     if not clusters:
         return
@@ -40,21 +53,47 @@ def _enrich_clusters_with_implications(
         constituent = [
             risk_by_id[rid] for rid in cluster.get("risk_ids", []) if rid in risk_by_id
         ]
-        try:
-            implications = generate_implications(cluster, constituent_risks=constituent)
-        except Exception as exc:
-            # Never let implications failures break brief generation.
-            logger.error(
-                "cluster_implications_enrichment_failed",
-                cluster_title=cluster.get("title"),
-                error=str(exc),
-            )
+
+        # Compute one block per vertical. Each call is independent; a single
+        # vertical failing must not block the other.
+        drivers_by_vertical: dict[str, dict] = {}
+        for vertical in _ENRICH_VERTICALS:
+            try:
+                block = generate_implications(
+                    cluster,
+                    constituent_risks=constituent,
+                    vertical_override=vertical,
+                )
+            except Exception as exc:
+                logger.error(
+                    "cluster_implications_enrichment_failed",
+                    cluster_title=cluster.get("title"),
+                    vertical=vertical,
+                    error=str(exc),
+                )
+                continue
+            if block:
+                drivers_by_vertical[vertical] = block
+
+        if not drivers_by_vertical:
             continue
-        if implications:
-            cluster["macro_implications"] = {
-                "region": "south_africa",
-                "drivers": implications,
-            }
+
+        # Legacy `drivers` = the category-natural vertical's block, so
+        # pre-multi-vertical readers keep getting the same shape they
+        # always did. Falls back to whatever block we have if the natural
+        # vertical happens to have errored.
+        category = (cluster.get("category") or "").lower()
+        natural_vertical = CATEGORY_TO_DOMAIN.get(category, "insurance")
+        legacy_drivers = (
+            drivers_by_vertical.get(natural_vertical)
+            or next(iter(drivers_by_vertical.values()))
+        )
+
+        cluster["macro_implications"] = {
+            "region": "south_africa",
+            "drivers": legacy_drivers,
+            "drivers_by_vertical": drivers_by_vertical,
+        }
 
 
 def generate_intelligence_brief(db: Session, region: str | None = None, domain: str | None = None, days: int = 7) -> dict:

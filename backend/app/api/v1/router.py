@@ -5,7 +5,7 @@ from app.api.v1 import (
     copilot, upload, digests, pipeline, sources,
     settings, notifications, export, briefing, watchlists,
     domains, kri, regulations, scenarios, auth, audit,
-    macro, governance, verticals,
+    macro, governance, verticals, retail_kpi,
 )
 
 api_router = APIRouter(prefix="/api/v1")
@@ -37,3 +37,4 @@ api_router.include_router(macro.shock_router, prefix="/shock", tags=["shock"])
 api_router.include_router(macro.insurance_router, prefix="/insurance", tags=["insurance"])
 api_router.include_router(governance.router, prefix="/governance", tags=["governance"])
 api_router.include_router(verticals.router, tags=["verticals"])
+api_router.include_router(retail_kpi.router, prefix="/retail-kpi", tags=["retail-kpi"])

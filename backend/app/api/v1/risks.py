@@ -1,12 +1,15 @@
-from uuid import UUID
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import select, func as sqlfunc, cast, String
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.models.alert import Alert
 from app.models.risk import RiskItem, RiskCategory, RiskSubcategory
+from app.models.severity_audit import SeverityAuditLog
 
 router = APIRouter()
 
@@ -39,6 +42,8 @@ def _serialize_risk(risk: RiskItem, *, detail: bool = False) -> dict:
         "created_at": str(risk.created_at) if risk.created_at else None,
         "published_at": str(risk.published_at) if risk.published_at else None,
         "regulations_json": risk.regulations_json,
+        "severity_status": risk.severity_status,
+        "severity_breakdown": risk.severity_breakdown_json,
     }
 
     if risk.raw_signal:
@@ -298,3 +303,239 @@ async def get_risk(risk_id: UUID, db: AsyncSession = Depends(get_db)):
         for a in alerts_for_risk
     ]
     return risk_data
+
+
+# ---------------------------------------------------------------------------
+# Severity rubric — Phase 1 HITL endpoints
+# ---------------------------------------------------------------------------
+
+class SeverityOverrideIn(BaseModel):
+    """Analyst-driven override of a single rubric component.
+
+    `component` is one of the six rubric component slugs ('category',
+    'entities', 'sentiment', 'source', 'geo', 'time') or 'freshness_adj'.
+    """
+    component: str = Field(..., description="rubric component slug or 'freshness_adj'")
+    new_score: float = Field(..., description="new component score (1-10) or freshness adj (-2..+1)")
+    reason: str = Field(..., min_length=3, description="why the change was made")
+    analyst_id: str = Field("analyst", description="opaque analyst id; defaults to 'analyst'")
+    analyst_name: str | None = Field(None, description="optional display name")
+
+
+class SeverityStatusIn(BaseModel):
+    status: str = Field(..., description="'analyst_approved' or 'analyst_adjusted' or 'auto'")
+    reason: str = Field(..., min_length=3)
+    analyst_id: str = "analyst"
+    analyst_name: str | None = None
+
+
+@router.get("/review-queue/items")
+async def severity_review_queue(
+    limit: int = Query(50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+):
+    """Risks with severity_status='pending_review' — ordered by severity desc."""
+    q = (
+        select(RiskItem)
+        .where(RiskItem.severity_status == "pending_review")
+        .order_by(RiskItem.severity.desc(), RiskItem.created_at.desc())
+        .limit(limit)
+    )
+    rows = (await db.execute(q)).scalars().all()
+    return [_serialize_risk(r, detail=False) for r in rows]
+
+
+@router.get("/{risk_id}/severity-breakdown")
+async def get_severity_breakdown(
+    risk_id: UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    risk = (await db.execute(select(RiskItem).where(RiskItem.id == risk_id))).scalar_one_or_none()
+    if not risk:
+        raise HTTPException(404, "Risk not found")
+    return {
+        "risk_id": str(risk.id),
+        "severity": risk.severity,
+        "severity_status": risk.severity_status,
+        "breakdown": risk.severity_breakdown_json,
+    }
+
+
+@router.patch("/{risk_id}/severity-breakdown")
+async def patch_severity_breakdown(
+    risk_id: UUID,
+    payload: SeverityOverrideIn = Body(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """Override one component of the rubric breakdown.
+
+    Recomposes the final score deterministically, transitions
+    severity_status to 'analyst_adjusted', and appends a row to
+    severity_audit_log.
+    """
+    from app.services.severity_rubric import apply_component_override
+
+    risk = (await db.execute(select(RiskItem).where(RiskItem.id == risk_id))).scalar_one_or_none()
+    if not risk:
+        raise HTTPException(404, "Risk not found")
+    if not risk.severity_breakdown_json:
+        raise HTTPException(
+            409,
+            "Risk has no severity breakdown (legacy row). Run /recompute first.",
+        )
+
+    try:
+        new_breakdown, old_score, new_score = apply_component_override(
+            risk.severity_breakdown_json,
+            payload.component,
+            payload.new_score,
+            payload.reason,
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+    old_final = int(risk.severity)
+    risk.severity_breakdown_json = new_breakdown
+    risk.severity = int(new_breakdown["final_score"])
+    risk.severity_status = "analyst_adjusted"
+
+    db.add(SeverityAuditLog(
+        id=uuid4(),
+        risk_item_id=risk.id,
+        analyst_id=payload.analyst_id,
+        analyst_name=payload.analyst_name,
+        component=payload.component,
+        old_value=str(old_score),
+        new_value=str(new_score),
+        reason=payload.reason,
+        created_at=datetime.now(timezone.utc),
+    ))
+    # Log a separate "final" row when the final score actually moved — makes
+    # the audit history readable without having to recompose mentally.
+    if int(new_breakdown["final_score"]) != old_final:
+        db.add(SeverityAuditLog(
+            id=uuid4(),
+            risk_item_id=risk.id,
+            analyst_id=payload.analyst_id,
+            analyst_name=payload.analyst_name,
+            component="final",
+            old_value=str(old_final),
+            new_value=str(new_breakdown["final_score"]),
+            reason=f"recomposed from override on '{payload.component}'",
+            created_at=datetime.now(timezone.utc),
+        ))
+    await db.commit()
+    return {
+        "risk_id": str(risk.id),
+        "severity": risk.severity,
+        "severity_status": risk.severity_status,
+        "breakdown": risk.severity_breakdown_json,
+    }
+
+
+@router.post("/{risk_id}/severity-status")
+async def set_severity_status(
+    risk_id: UUID,
+    payload: SeverityStatusIn = Body(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """Move a risk through the review queue without changing scores.
+
+    Useful when the analyst sees a 'pending_review' item, agrees with the
+    auto score, and just wants to acknowledge it.
+    """
+    risk = (await db.execute(select(RiskItem).where(RiskItem.id == risk_id))).scalar_one_or_none()
+    if not risk:
+        raise HTTPException(404, "Risk not found")
+    if payload.status not in ("auto", "analyst_approved", "analyst_adjusted", "pending_review"):
+        raise HTTPException(400, f"invalid status '{payload.status}'")
+    old = risk.severity_status
+    risk.severity_status = payload.status
+    db.add(SeverityAuditLog(
+        id=uuid4(),
+        risk_item_id=risk.id,
+        analyst_id=payload.analyst_id,
+        analyst_name=payload.analyst_name,
+        component="status",
+        old_value=old,
+        new_value=payload.status,
+        reason=payload.reason,
+        created_at=datetime.now(timezone.utc),
+    ))
+    await db.commit()
+    return {"risk_id": str(risk.id), "severity_status": risk.severity_status}
+
+
+@router.get("/{risk_id}/severity-audit")
+async def get_severity_audit(
+    risk_id: UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (await db.execute(
+        select(SeverityAuditLog)
+        .where(SeverityAuditLog.risk_item_id == risk_id)
+        .order_by(SeverityAuditLog.created_at.asc())
+    )).scalars().all()
+    return [
+        {
+            "id": str(r.id),
+            "analyst_id": r.analyst_id,
+            "analyst_name": r.analyst_name,
+            "component": r.component,
+            "old_value": r.old_value,
+            "new_value": r.new_value,
+            "reason": r.reason,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/{risk_id}/recompute-severity")
+async def recompute_severity(
+    risk_id: UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    """Run the rubric against the current risk fields and overwrite the
+    breakdown. Used to backfill legacy rows that pre-date Phase 1."""
+    from app.services.severity_rubric import score_risk as _rubric_score
+
+    risk = (await db.execute(select(RiskItem).where(RiskItem.id == risk_id))).scalar_one_or_none()
+    if not risk:
+        raise HTTPException(404, "Risk not found")
+
+    _CATEGORY_TO_VERTICAL = {
+        "credit": "retail_banking", "fraud": "retail_banking",
+        "climate": "insurance", "cyber": "insurance",
+        "market": "insurance", "operational": "insurance",
+        "model": "insurance", "regulatory": "insurance",
+    }
+    cat = risk.category.value if hasattr(risk.category, "value") else str(risk.category)
+    vertical = _CATEGORY_TO_VERTICAL.get(cat, "insurance")
+
+    breakdown = _rubric_score(
+        category=cat,
+        title=risk.title,
+        summary=risk.summary,
+        entities=risk.entities_json,
+        sentiment=risk.sentiment,
+        source_tier=None,
+        source_reliability=None,
+        source_name=None,
+        regions=risk.regions_json,
+        published_at=risk.published_at,
+        vertical=vertical,
+        subcategory=risk.subcategory,
+    )
+    old_sev = int(risk.severity)
+    risk.severity_breakdown_json = breakdown.to_dict()
+    risk.severity = breakdown.final_score
+    risk.severity_status = "pending_review" if breakdown.final_score >= 8 else "auto"
+    await db.commit()
+    return {
+        "risk_id": str(risk.id),
+        "severity_was": old_sev,
+        "severity_now": risk.severity,
+        "severity_status": risk.severity_status,
+        "breakdown": risk.severity_breakdown_json,
+    }

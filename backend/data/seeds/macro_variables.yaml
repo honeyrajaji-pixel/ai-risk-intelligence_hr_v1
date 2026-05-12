@@ -56,6 +56,28 @@ variables:
       Quarterly observed values are loaded manually from public Guy Carpenter
       and Aon market reports. Drives ABSA Insurance reinsurance cost.
 
+  - code: sarb_repo
+    name: SARB Repo Rate
+    tier: 1
+    unit: percent
+    cadence: monthly
+    source_adapter: sarb:repo
+    is_user_shockable: true
+    description: >
+      SARB policy repo rate (retail-banking T1 alias of sa_repo_rate).
+      Drives mortgage NPL, unsecured demand, and consumer-credit transmission.
+
+  - code: sa_house_price_index
+    name: SA House Price Index
+    tier: 1
+    unit: index
+    cadence: monthly
+    source_adapter: synthetic_anchored:hpi
+    is_user_shockable: false
+    description: >
+      Composite SA residential property price index used by the retail-banking
+      vertical. Drives mortgage LTV migration and housing-collateral haircuts.
+
   # ---------- Tier 2 — SA macro (computed from Tier 1 via macro_links) ----------
   - code: sa_cpi_yoy
     name: SA CPI Year-on-Year

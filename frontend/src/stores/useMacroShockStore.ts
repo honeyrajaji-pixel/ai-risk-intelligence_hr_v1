@@ -21,6 +21,16 @@ export interface MacroSeriesPoint {
   value: number;
 }
 
+/** Synthetic-anchored micro series — emitted by the on-demand
+ *  `/insurance/micro-variables/{slug}/series` endpoint. Carries the
+ *  anchor macro reference so SD1 can label the dual-line chart. */
+export interface MicroSeriesPoint {
+  date: string;
+  value: number;
+  anchor_code: string;
+  anchor_value: number;
+}
+
 export interface MacroLink {
   driver_code: string;
   target_code: string;
@@ -39,6 +49,23 @@ export interface MacroMicroLink {
   micro_slug: string;
   micro_name: string;
   business_line: string | null;
+  elasticity_curated: number;
+  elasticity_fitted: number | null;
+  fit_r2: number | null;
+  fit_sample_n: number | null;
+  blend_weight_curated: number;
+  lag_months: number;
+  rationale: string;
+  literature_ref: string | null;
+}
+
+/** Flat row from the macro→KPI elasticity matrix (used by SD2.3). */
+export interface MacroKPILink {
+  macro_code: string;
+  macro_name: string;
+  kpi_slug: string;
+  kpi_name: string;
+  kpi_category: string;
   elasticity_curated: number;
   elasticity_fitted: number | null;
   fit_r2: number | null;
@@ -150,6 +177,29 @@ export interface ShockCompare {
   >;
 }
 
+/** One projected KPI value at a horizon period (parallel to PeriodPoint
+ *  but with KPI-specific fields: additive `delta_pp`, the KPI's own band
+ *  classification against min/max, and a copy of the catalogue meta so
+ *  the UI doesn't need a second lookup). */
+export interface KPIPeriodPoint {
+  t: number;
+  v: number;
+  v_lo?: number;
+  v_hi?: number;
+  delta_pp: number;
+  delta_lo?: number;
+  delta_hi?: number;
+  baseline: number;
+  min_acceptable: number;
+  max_acceptable: number;
+  direction: "higher_is_better" | "lower_is_better";
+  unit: string;
+  band: "green" | "amber" | "red";
+  category_group: string;
+  name: string;
+  composition_kind?: "aggregate_of_micros" | "direct_signal" | "behavioural";
+}
+
 export interface ShockRunResult {
   id: string;
   scenario_id: string | null;
@@ -158,10 +208,13 @@ export interface ShockRunResult {
   shocks_json: Record<string, { delta_pct?: number; delta_abs?: number }>;
   macro_results_json: Record<string, PeriodPoint[]>;
   micro_results_json: Record<string, PeriodPoint[]>;
+  /** Phase-E portfolio-KPI projections. Empty / null for non-retail runs. */
+  kpi_results_json?: Record<string, KPIPeriodPoint[]> | null;
   summary_json: {
     headlines: Record<string, PeriodPoint>;
-    breach_count: { green?: number; amber?: number; red?: number };
-    by_category: Record<string, { green: number; amber: number; red: number }>;
+    breach_count: { green?: number; amber?: number; red?: number; unknown?: number };
+    by_category: Record<string, Partial<Record<"green" | "amber" | "red" | "unknown", number>>>;
+    kpi_breach_count?: { green?: number; amber?: number; red?: number };
   };
   narrative: string | null;
   source_type?: string | null;
@@ -180,16 +233,19 @@ interface MacroShockState {
   variables: MacroVariable[];
   links: MacroLink[];
   microLinks: MacroMicroLink[];
+  kpiLinks: MacroKPILink[];
   micros: InsuranceMicroVariable[];
   scenarios: ShockScenario[];
   // User input
   shocks: Record<string, number>;
   horizonMonths: number;
   selectedSeriesCode: string | null;
+  selectedMicroSlug: string | null;
   pendingSource: PendingShockSource | null;
   // Results
   result: ShockRunResult | null;
   series: MacroSeriesPoint[];
+  microSeries: MicroSeriesPoint[];
   sankey: SankeyData | null;
   runs: ShockRunSummary[];
   compare: ShockCompare | null;
@@ -201,6 +257,7 @@ interface MacroShockState {
   // Actions
   fetchCatalogue: (vertical?: string) => Promise<void>;
   fetchSeries: (code: string) => Promise<void>;
+  fetchMicroSeries: (slug: string, vertical?: string) => Promise<void>;
   setShock: (code: string, deltaPct: number) => void;
   clearShock: (code: string) => void;
   setHorizon: (months: number) => void;
@@ -224,14 +281,17 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
   variables: [],
   links: [],
   microLinks: [],
+  kpiLinks: [],
   micros: [],
   scenarios: [],
   shocks: {},
   horizonMonths: 12,
   selectedSeriesCode: null,
+  selectedMicroSlug: null,
   pendingSource: null,
   result: null,
   series: [],
+  microSeries: [],
   sankey: null,
   runs: [],
   compare: null,
@@ -246,10 +306,16 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
       // Thread `vertical` through every endpoint that has vertical-aware
       // filtering. /macro/links is universal (macro→macro) so stays unfiltered.
       const q = vertical ? `?vertical=${vertical}` : "";
-      const [vars, links, microLinks, micros, scenarios] = await Promise.all([
+      // Macro→KPI elasticities are retail-only; tolerate absence on other
+      // verticals so the page still renders.
+      const kpiLinksPromise = api
+        .get<MacroKPILink[]>("/retail-kpi/elasticities")
+        .catch(() => ({ data: [] as MacroKPILink[] }));
+      const [vars, links, microLinks, kpiLinks, micros, scenarios] = await Promise.all([
         api.get<MacroVariable[]>(`/macro/variables${q}`),
         api.get<MacroLink[]>(`/macro/links${q}`),
         api.get<MacroMicroLink[]>(`/macro/micro-links${q}`),
+        kpiLinksPromise,
         api.get<InsuranceMicroVariable[]>(`/insurance/micro-variables${q}`),
         api.get<ShockScenario[]>("/shock/scenarios"),
       ]);
@@ -257,6 +323,7 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
         variables: vars.data,
         links: links.data,
         microLinks: microLinks.data,
+        kpiLinks: kpiLinks.data,
         micros: micros.data.filter((m) => m.baseline_value != null),
         scenarios: scenarios.data,
         loading: false,
@@ -274,6 +341,20 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
       set({ series: data, selectedSeriesCode: code });
     } catch (e: any) {
       set({ error: e.message ?? "Failed to load series" });
+    }
+  },
+
+  fetchMicroSeries: async (slug: string, vertical?: string) => {
+    try {
+      const q = vertical ? `?vertical=${vertical}` : "";
+      const { data } = await api.get<MicroSeriesPoint[]>(
+        `/insurance/micro-variables/${slug}/series${q}`
+      );
+      set({ microSeries: data, selectedMicroSlug: slug });
+    } catch (e: any) {
+      // Non-fatal: micro has no synthetic anchor (e.g. ncr_consumer_credit_health
+      // anchor not persisted). Keep prior series so the chart still renders.
+      set({ microSeries: [], selectedMicroSlug: slug });
     }
   },
 

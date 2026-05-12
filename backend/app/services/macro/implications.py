@@ -63,11 +63,15 @@ DRIVER_CODES_BY_VERTICAL: dict[str, tuple[str, ...]] = {
         "usd_zar",
         "global_reins_index",
     ),
+    # Retail banking T1 shockables: 5 codes mirroring the Domain.default_t1_codes_json
+    # row in the DB. gpr_index is the 5th — relevant because EM risk-off via
+    # geopolitical shocks transmits to ZAR, term premia and consumer-credit cost.
     "retail_banking": (
         "sarb_repo",
         "sa_house_price_index",
         "sa_unemployment",
         "usd_zar",
+        "gpr_index",
     ),
 }
 
@@ -82,7 +86,7 @@ def _driver_codes_for(vertical: str) -> tuple[str, ...]:
 _DRIVER_LABELS: dict[str, str] = {
     "brent_crude": "Brent crude oil price",
     "gpr_index": "Global Geopolitical Risk Index",
-    "usd_zar": "USD/ZAR exchange rate (up = ZAR weaker)",
+    "usd_zar": "USD/ZAR exchange rate",
     "global_reins_index": "Global reinsurance rate-on-line",
     # Retail banking
     "sarb_repo": "SARB repo rate",
@@ -167,18 +171,29 @@ def cluster_is_sa_relevant(cluster: dict) -> bool:
 def generate_implications(
     cluster: dict,
     constituent_risks: list | None = None,
+    vertical_override: str | None = None,
 ) -> dict[str, dict[str, Any]] | None:
     """Produce directional implications for a cluster.
 
     Returns a dict keyed by driver_code or None if the cluster isn't eligible
     (wrong region). Never raises — LLM failures fall through to a "neutral"
     stub so the UI can still render.
+
+    When `vertical_override` is provided, the function returns drivers for
+    that specific vertical (insurance or retail_banking) regardless of the
+    cluster's category. Used by briefing_service to compute BOTH verticals'
+    blocks per cluster so the UI can switch between Insurance / Credit Risk
+    without losing context.
     """
     if not cluster_is_sa_relevant(cluster):
         return None
 
     category = (cluster.get("category") or "").lower()
     rules = _load_rules()
+
+    # The vertical we'll RETURN drivers for. If override is set, use it
+    # directly; otherwise fall back to the cluster's category-natural one.
+    requested_vertical = vertical_override or _infer_vertical_from_category(category)
 
     if category in rules:
         cat_rules = rules[category]
@@ -189,41 +204,49 @@ def generate_implications(
             for k, v in cat_rules.items()
         )
         if is_two_level:
-            vertical = _infer_vertical_from_category(category)
-            vrules = cat_rules.get(vertical) or cat_rules.get("insurance")
+            vrules = cat_rules.get(requested_vertical)
             if vrules:
                 logger.info(
                     "cluster_implications_rule_hit",
                     cluster_title=cluster.get("title"),
                     category=category,
-                    vertical=vertical,
+                    vertical=requested_vertical,
                 )
-                return _normalise(vrules, vertical=vertical)
-            # Vertical not found — fall through to LLM
+                return _normalise(vrules, vertical=requested_vertical)
+            # Requested vertical not in the two-level block → fall through to LLM
         else:
-            # Flat form (original behaviour for climate, cyber, etc.)
-            logger.info(
-                "cluster_implications_rule_hit",
-                cluster_title=cluster.get("title"),
-                category=category,
-            )
-            return _normalise(cat_rules, vertical="insurance")
+            # Flat-form rules describe a single vertical's view. Use them only
+            # if the requested vertical matches the category's natural one;
+            # otherwise we'd be presenting (e.g.) insurance climate rules as
+            # if they were retail rules, which is wrong. Fall through to LLM
+            # so the model reasons for the requested vertical specifically.
+            implicit_vertical = _infer_vertical_from_category(category)
+            if requested_vertical == implicit_vertical:
+                logger.info(
+                    "cluster_implications_rule_hit",
+                    cluster_title=cluster.get("title"),
+                    category=category,
+                    vertical=implicit_vertical,
+                )
+                return _normalise(cat_rules, vertical=implicit_vertical)
 
-    # Fallback: LLM reasons about the cluster content itself.
-    vertical = _infer_vertical_from_category(category)
+    # Fallback: LLM reasons about the cluster content itself for the
+    # requested vertical specifically (per-vertical persona + driver list).
     logger.info(
         "cluster_implications_llm_fallback",
         cluster_title=cluster.get("title"),
         category=category,
-        vertical=vertical,
+        vertical=requested_vertical,
     )
     try:
-        return _llm_generate(cluster, constituent_risks or [], vertical=vertical)
+        return _llm_generate(
+            cluster, constituent_risks or [], vertical=requested_vertical
+        )
     except Exception as exc:
         logger.error("cluster_implications_llm_error", error=str(exc))
         return _neutral_stub(
             "LLM unavailable; falling back to neutral directional outlook.",
-            vertical=vertical,
+            vertical=requested_vertical,
         )
 
 
@@ -231,40 +254,93 @@ def generate_implications(
 # LLM fallback
 # ---------------------------------------------------------------------------
 
-_PROMPT_TEMPLATE = """You are a macro risk analyst advising a South African insurer.
+# Vertical-specific framing — who is the prompt advising? Each vertical's
+# analyst frames the question differently and reasons about a different
+# slice of the SA macro state.
+_PROMPT_PERSONA: dict[str, str] = {
+    "insurance": (
+        "a South African insurer (ABSA Insurance). Focus on claims-cost "
+        "channels, reinsurance pricing, life-book asset/liability valuation, "
+        "and policyholder-lapse dynamics."
+    ),
+    "retail_banking": (
+        "a South African retail bank (ABSA Group consumer-credit book). "
+        "Focus on mortgage / vehicle / unsecured / card NPL, arrears, IFRS-9 "
+        "ECL, capital consumption and consumer-credit demand."
+    ),
+}
 
-A threat cluster has been identified from risk signals:
+# Extra direction-interpretation hints for codes whose semantics aren't
+# self-evident from the label.
+_DIRECTION_HINTS: dict[str, str] = {
+    "usd_zar": "up = ZAR weaker",
+    "sarb_repo": "up = SARB raises repo (tightening)",
+    "sa_unemployment": "up = unemployment rises",
+    "sa_house_price_index": "up = HPI rises",
+}
 
-  Title:     {title}
-  Category:  {category}
-  Severity:  {max_severity}/10
-  Top entities: {entities}
-  Affected regions: {regions}
-  Constituent risk titles (up to 10):
-{risk_titles}
 
-Assess the directional impact of this cluster on FOUR external macro drivers
-relevant to South Africa. For each driver, output a qualitative direction,
-qualitative magnitude, and a concise rationale (max 20 words).
+def _build_prompt(vertical: str) -> str:
+    """Build an LLM prompt asking about *vertical*'s drivers."""
+    driver_codes = _driver_codes_for(vertical)
+    persona = _PROMPT_PERSONA.get(vertical, _PROMPT_PERSONA["insurance"])
 
-Drivers (use these EXACT codes as JSON keys):
-  - brent_crude         : Brent crude oil price
-  - gpr_index           : Global Geopolitical Risk Index
-  - usd_zar             : USD/ZAR exchange rate  (direction "up" = ZAR weaker)
-  - global_reins_index  : Global reinsurance rate-on-line
+    # Driver bullet list — pad codes for visual alignment in the prompt
+    code_w = max(len(c) for c in driver_codes)
+    bullets: list[str] = []
+    for code in driver_codes:
+        label = _DRIVER_LABELS.get(code, code)
+        hint = _DIRECTION_HINTS.get(code)
+        line = f"  - {code:<{code_w}}  : {label}"
+        if hint:
+            line += f"  ({hint})"
+        bullets.append(line)
+    driver_block = "\n".join(bullets)
 
-Direction values:  "up" | "down" | "neutral"
-Magnitude values:  "strong" | "moderate" | "weak"
-  — If direction is "neutral", magnitude MUST be null.
+    # JSON schema lines (escaped braces for the eventual .format() call)
+    schema_lines = []
+    for code in driver_codes:
+        schema_lines.append(
+            f'  "{code}": {{{{"direction": "...", "magnitude": "..." | null, "rationale": "..."}}}}'
+        )
+    schema_block = ",\n".join(schema_lines)
 
-Return STRICT JSON only, matching this shape exactly:
-{{
-  "brent_crude":        {{"direction": "...", "magnitude": "..." | null, "rationale": "..."}},
-  "gpr_index":          {{"direction": "...", "magnitude": "..." | null, "rationale": "..."}},
-  "usd_zar":            {{"direction": "...", "magnitude": "..." | null, "rationale": "..."}},
-  "global_reins_index": {{"direction": "...", "magnitude": "..." | null, "rationale": "..."}}
-}}
-"""
+    return (
+        f"You are a macro risk analyst advising {persona}\n"
+        "\n"
+        "A threat cluster has been identified from risk signals:\n"
+        "\n"
+        "  Title:     {title}\n"
+        "  Category:  {category}\n"
+        "  Severity:  {max_severity}/10\n"
+        "  Top entities: {entities}\n"
+        "  Affected regions: {regions}\n"
+        "  Constituent risk titles (up to 10):\n"
+        "{risk_titles}\n"
+        "\n"
+        f"Assess the directional impact of this cluster on {len(driver_codes)} "
+        "external macro drivers relevant to South Africa. For each driver, "
+        "output a qualitative direction, qualitative magnitude, and a concise "
+        "rationale (max 20 words).\n"
+        "\n"
+        "Drivers (use these EXACT codes as JSON keys):\n"
+        f"{driver_block}\n"
+        "\n"
+        'Direction values:  "up" | "down" | "neutral"\n'
+        'Magnitude values:  "strong" | "moderate" | "weak"\n'
+        '  — If direction is "neutral", magnitude MUST be null.\n'
+        "\n"
+        "Return STRICT JSON only, matching this shape exactly:\n"
+        "{{\n"
+        f"{schema_block}\n"
+        "}}\n"
+    )
+
+
+@lru_cache(maxsize=4)
+def _prompt_for(vertical: str) -> str:
+    """Cached per-vertical prompt template (driver lists are stable)."""
+    return _build_prompt(vertical)
 
 
 def _llm_generate(
@@ -278,7 +354,7 @@ def _llm_generate(
     titles = titles[:10]
     risk_titles_block = "\n".join(f"    - {t}" for t in titles) or "    (none)"
 
-    prompt = _PROMPT_TEMPLATE.format(
+    prompt = _prompt_for(vertical).format(
         title=cluster.get("title", "Unknown"),
         category=cluster.get("category", "unknown"),
         max_severity=cluster.get("max_severity", "?"),

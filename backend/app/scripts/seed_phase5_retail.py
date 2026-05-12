@@ -139,6 +139,7 @@ async def _ensure_micros(db, domain: Domain) -> dict[str, DomainMicroVariable]:
                 description=entry.get("description"),
                 category=entry.get("category"),
                 is_seed=True,
+                composes_kpi_slug=entry.get("composes_kpi_slug"),
             )
             db.add(micro)
             await db.flush()
@@ -147,6 +148,7 @@ async def _ensure_micros(db, domain: Domain) -> dict[str, DomainMicroVariable]:
             existing.name = entry["name"]
             existing.description = entry.get("description")
             existing.category = entry.get("category")
+            existing.composes_kpi_slug = entry.get("composes_kpi_slug")
             micro = existing
         out[micro.slug] = micro
 

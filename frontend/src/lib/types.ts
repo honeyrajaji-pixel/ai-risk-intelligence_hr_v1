@@ -57,6 +57,39 @@ export interface RiskItem {
   domain_impacts_json?: Record<string, DomainImpact[]> | null;
   published_at?: string | null;
   created_at: string;
+  // Phase 1 transparent severity rubric — see backend/services/severity_rubric.py.
+  // `severity_breakdown` may be null on legacy rows that pre-date Phase 1.
+  severity_status?: "auto" | "pending_review" | "analyst_approved" | "analyst_adjusted";
+  severity_breakdown?: SeverityBreakdown | null;
+}
+
+export interface SeverityComponent {
+  score: number;
+  weight: number;
+  source: "lookup" | "formula" | "rule" | "llm" | "override";
+  rationale: string;
+}
+
+export interface SeverityBreakdown {
+  components: Record<string, SeverityComponent>;
+  freshness_adj: number;
+  base_score: number;
+  final_score: number;
+  band: "Informational" | "Low" | "Medium" | "High" | "Critical";
+  vertical?: string | null;
+  computed_at: string;
+  rubric_version: string;
+}
+
+export interface SeverityAuditEntry {
+  id: string;
+  analyst_id: string;
+  analyst_name: string | null;
+  component: string;
+  old_value: string | null;
+  new_value: string;
+  reason: string;
+  created_at: string;
 }
 
 export interface RiskSubcategory {

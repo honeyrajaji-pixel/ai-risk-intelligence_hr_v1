@@ -1,8 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useKRIStore, KRIItem } from "@/stores/useKRIStore";
-import { useContextStore } from "@/stores/useContextStore";
+/**
+ * Unified Risk Appetite Monitor.
+ *
+ * Phase F+: portfolio KPIs and per-product KRIs were already wired as
+ * parent → child via `domain_micro_variables.composes_kpi_slug` and
+ * `retail_kpis.composition_kind = aggregate_of_micros`. This page reflects
+ * that hierarchy in the UI so analysts don't have to flip between two
+ * dashboards for the same book.
+ *
+ * Layout:
+ *   ── Header (title + KPI/KRI tallies + lookback + Recalculate-from-Risks)
+ *   ── For retail vertical:
+ *      ── Segment selector (collapsible — only filters KPI values)
+ *      ── KPI groups (Acquisition / Performance / Arrears / NPL / Recovery
+ *         / Profitability). Each KPI card expands inline to show its
+ *         constituent KRIs (editable) and a "Full detail" button that opens
+ *         the existing side-panel drill-down (chart + macro elasticities).
+ *      ── Behavioural / Leading KRIs — the KRIs that have no parent KPI
+ *         (mortgage_pti, mortgage_ltv_migration, unsecured_dsti,
+ *         card_revolver_rate, card_spend_velocity).
+ *   ── For other verticals (e.g. insurance):
+ *      ── Plain KRI grid grouped by domain (preserves the pre-merge layout).
+ */
+
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -12,7 +34,28 @@ import {
   Pencil,
   Check,
   X,
+  ChevronDown,
+  ChevronUp,
+  Gauge,
+  Layers,
+  TrendingUp,
+  TrendingDown,
+  Sparkles,
+  Eye,
 } from "lucide-react";
+import { useKRIStore, type KRIItem } from "@/stores/useKRIStore";
+import { useContextStore } from "@/stores/useContextStore";
+import {
+  useRetailKPIStore,
+  type RetailKPI,
+  type KPILatest,
+  type Band,
+} from "@/stores/useRetailKPIStore";
+import { SegmentSelector } from "@/components/retail-kpi/SegmentSelector";
+import { KPIDrilldown } from "@/components/retail-kpi/KPIDrilldown";
+import { cn } from "@/lib/utils";
+
+// ─── shared helpers ──────────────────────────────────────────────────
 
 function titleCase(slug: string): string {
   return slug
@@ -53,9 +96,60 @@ const trafficLightColor: Record<string, string> = {
   unknown: "bg-gray-400",
 };
 
-/* ------------------------------------------------------------------ */
-/*  Editable number input                                              */
-/* ------------------------------------------------------------------ */
+const KPI_BAND_STYLES: Record<Band, { chip: string; bar: string; ring: string }> = {
+  green: {
+    chip: "bg-emerald-500/15 text-emerald-700 ring-emerald-500/30 dark:text-emerald-400",
+    bar: "bg-emerald-500",
+    ring: "ring-emerald-500/30",
+  },
+  amber: {
+    chip: "bg-amber-500/15 text-amber-700 ring-amber-500/30 dark:text-amber-400",
+    bar: "bg-amber-500",
+    ring: "ring-amber-500/30",
+  },
+  red: {
+    chip: "bg-red-500/15 text-red-600 ring-red-500/30 dark:text-red-400",
+    bar: "bg-red-500",
+    ring: "ring-red-500/30",
+  },
+};
+
+function fmtKPIValue(v: number, unit: string): string {
+  if (unit === "count") {
+    if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
+    if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`;
+    return v.toFixed(0);
+  }
+  if (Math.abs(v) >= 100) return v.toFixed(0);
+  if (Math.abs(v) >= 10) return v.toFixed(1);
+  return v.toFixed(2);
+}
+
+function unitSuffix(unit: string): string {
+  if (unit === "percent") return "%";
+  return "";
+}
+
+const KPI_CATEGORY_ORDER = [
+  "Acquisition",
+  "Performance",
+  "Arrears",
+  "NPL",
+  "Recovery",
+  "Profitability",
+];
+
+const KPI_CATEGORY_DESCRIPTIONS: Record<string, string> = {
+  Acquisition: "Inbound applications, approvals, take-up.",
+  Performance: "Book growth and volume movement.",
+  Arrears: "Early-stage delinquency (30/60/90 DPD).",
+  NPL: "Non-performing loans + loss outcomes.",
+  Recovery: "Cures, debt-counselling inflows.",
+  Profitability: "Coverage, cost ratio, return on risk capital.",
+};
+
+// ─── EditableValue (preserved from prior page) ───────────────────────
+
 function EditableValue({
   value,
   unit,
@@ -77,9 +171,7 @@ function EditableValue({
 
   const save = () => {
     const parsed = parseFloat(draft);
-    if (!isNaN(parsed)) {
-      onSave(parsed);
-    }
+    if (!isNaN(parsed)) onSave(parsed);
     setEditing(false);
   };
 
@@ -125,26 +217,18 @@ function EditableValue({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/*  KRI Card                                                           */
-/* ------------------------------------------------------------------ */
+// ─── KRICard (preserved — full-fat editable card) ────────────────────
+
 function KRICard({ item }: { item: KRIItem }) {
   const { updateValue, updateThreshold } = useKRIStore();
   const { text, className } = statusLabel(item.status);
   const higherIsBetter = item.direction === "higher_is_better";
 
-  // Operator that describes each threshold:
-  //   higher_is_worse  → "Green ≤ X" (stay below to be green)
-  //   higher_is_better → "Green ≥ X" (stay above to be green)
-  const operator = higherIsBetter ? "\u2265" : "\u2264";
-
-  // Scale always extends to 1.3x the larger of the two thresholds so the
-  // bar has headroom regardless of which direction the KRI runs.
+  const operator = higherIsBetter ? "≥" : "≤";
   const scaleMax = Math.max(item.green_max, item.amber_max) * 1.3;
 
   return (
     <div className="rounded-xl border border-border bg-card p-5 shadow-sm transition-shadow hover:shadow-md">
-      {/* Header row */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-semibold text-foreground">
@@ -152,13 +236,11 @@ function KRICard({ item }: { item: KRIItem }) {
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">{item.domain_name}</p>
         </div>
-        {/* Traffic light */}
         <div
           className={`h-5 w-5 shrink-0 rounded-full shadow-inner ${trafficLightColor[item.status] || trafficLightColor.unknown}`}
         />
       </div>
 
-      {/* Current value - editable */}
       <div className="mt-4">
         <p className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
           Current Value
@@ -171,7 +253,6 @@ function KRICard({ item }: { item: KRIItem }) {
         />
       </div>
 
-      {/* Threshold bands - editable */}
       <div className="mt-3 flex gap-4">
         <div>
           <p className="text-[10px] text-muted-foreground">Green {operator}</p>
@@ -193,16 +274,9 @@ function KRICard({ item }: { item: KRIItem }) {
         </div>
       </div>
 
-      {/* Threshold bar.
-          higher_is_worse  (green→amber→red left→right): amber < green_max and amber_max,
-                                                         red above amber_max.
-          higher_is_better (red→amber→green left→right): red below amber_max,
-                                                         amber between amber_max..green_max,
-                                                         green above green_max. */}
       <div className="mt-3">
         {higherIsBetter ? (
           <div className="relative h-3 w-full overflow-hidden rounded-full bg-red-500/20">
-            {/* Amber zone: from amber_max to green_max (left-to-right fill, then green layered on top) */}
             <div
               className="absolute h-full bg-amber-500/30"
               style={{
@@ -210,13 +284,9 @@ function KRICard({ item }: { item: KRIItem }) {
                 width: `${((item.green_max - item.amber_max) / scaleMax) * 100}%`,
               }}
             />
-            {/* Green zone: everything at or above green_max */}
             <div
               className="absolute h-full bg-green-500/40"
-              style={{
-                left: `${(item.green_max / scaleMax) * 100}%`,
-                right: 0,
-              }}
+              style={{ left: `${(item.green_max / scaleMax) * 100}%`, right: 0 }}
             />
             {item.current_value != null && (
               <div
@@ -245,7 +315,6 @@ function KRICard({ item }: { item: KRIItem }) {
         )}
       </div>
 
-      {/* Footer */}
       <div className="mt-4 flex items-center justify-between">
         <div className="flex items-center gap-1.5">
           {statusIcon(item.status)}
@@ -256,7 +325,6 @@ function KRICard({ item }: { item: KRIItem }) {
         </span>
       </div>
 
-      {/* Last updated */}
       {item.last_updated && (
         <p className="mt-2 text-[10px] text-muted-foreground/60">
           Updated: {new Date(item.last_updated).toLocaleDateString()}
@@ -266,20 +334,337 @@ function KRICard({ item }: { item: KRIItem }) {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Page                                                               */
-/* ------------------------------------------------------------------ */
+// ─── KRICompactRow — slim variant for inline use inside KPI expansions ─
+
+function KRICompactRow({ item }: { item: KRIItem }) {
+  const { updateValue, updateThreshold } = useKRIStore();
+  const higherIsBetter = item.direction === "higher_is_better";
+  const operator = higherIsBetter ? "≥" : "≤";
+  const scaleMax = Math.max(item.green_max, item.amber_max) * 1.3;
+
+  return (
+    <div className="rounded-md border border-border bg-card/60 p-3">
+      <div className="flex items-start justify-between gap-2">
+        <h4 className="truncate text-xs font-semibold text-foreground" title={titleCase(item.variable_slug)}>
+          {titleCase(item.variable_slug)}
+        </h4>
+        <div
+          className={`h-3 w-3 shrink-0 rounded-full ${trafficLightColor[item.status] || trafficLightColor.unknown}`}
+        />
+      </div>
+
+      <div className="mt-2 flex items-baseline justify-between gap-2 text-[11px]">
+        <div className="flex items-baseline gap-1">
+          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">now</span>
+          <EditableValue
+            value={item.current_value}
+            unit={item.unit}
+            label="current value"
+            onSave={(v) => updateValue(item.variable_slug, item.domain_slug, v)}
+          />
+        </div>
+        <div className="flex gap-2 text-[10px] text-muted-foreground">
+          <span title="Green threshold">G{operator}
+            <EditableValue
+              value={item.green_max}
+              unit=""
+              label="green threshold"
+              onSave={(v) => updateThreshold(item.id, { green_max: v })}
+            />
+          </span>
+          <span title="Amber threshold">A{operator}
+            <EditableValue
+              value={item.amber_max}
+              unit=""
+              label="amber threshold"
+              onSave={(v) => updateThreshold(item.id, { amber_max: v })}
+            />
+          </span>
+        </div>
+      </div>
+
+      {/* Threshold bar — same logic as KRICard, compressed */}
+      <div className="mt-2">
+        {higherIsBetter ? (
+          <div className="relative h-2 w-full overflow-hidden rounded-full bg-red-500/20">
+            <div
+              className="absolute h-full bg-amber-500/30"
+              style={{
+                left: `${(item.amber_max / scaleMax) * 100}%`,
+                width: `${((item.green_max - item.amber_max) / scaleMax) * 100}%`,
+              }}
+            />
+            <div
+              className="absolute h-full bg-green-500/40"
+              style={{ left: `${(item.green_max / scaleMax) * 100}%`, right: 0 }}
+            />
+            {item.current_value != null && (
+              <div
+                className="absolute top-0 h-full w-0.5 bg-foreground"
+                style={{ left: `${Math.min((item.current_value / scaleMax) * 100, 100)}%` }}
+              />
+            )}
+          </div>
+        ) : (
+          <div className="relative h-2 w-full overflow-hidden rounded-full bg-red-500/20">
+            <div
+              className="absolute h-full bg-amber-500/30"
+              style={{ width: `${(item.amber_max / scaleMax) * 100}%` }}
+            />
+            <div
+              className="absolute h-full bg-green-500/40"
+              style={{ width: `${(item.green_max / scaleMax) * 100}%` }}
+            />
+            {item.current_value != null && (
+              <div
+                className="absolute top-0 h-full w-0.5 bg-foreground"
+                style={{ left: `${Math.min((item.current_value / scaleMax) * 100, 100)}%` }}
+              />
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── KPIPanel — KPI card + expansion with constituent KRIs ──────────
+
+function KPIPanel({
+  kpi,
+  latest,
+  constituentItems,
+  onOpenDetail,
+}: {
+  kpi: RetailKPI;
+  latest: KPILatest | null;
+  constituentItems: KRIItem[];
+  onOpenDetail: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const DirectionIcon = kpi.direction === "higher_is_better" ? TrendingUp : TrendingDown;
+  const style = latest ? KPI_BAND_STYLES[latest.band] : null;
+
+  const positionPct = useMemo(() => {
+    if (!latest) return 0;
+    const span = kpi.max_acceptable - kpi.min_acceptable;
+    if (span === 0) return 0.5;
+    return Math.max(0, Math.min(1, (latest.value - kpi.min_acceptable) / span));
+  }, [kpi.max_acceptable, kpi.min_acceptable, latest]);
+
+  const hasConstituents =
+    kpi.composition_kind === "aggregate_of_micros" && (kpi.constituent_kris?.length ?? 0) > 0;
+
+  return (
+    <div
+      className={cn(
+        "rounded-xl border border-border bg-card transition-shadow hover:shadow-sm",
+        style?.ring && `ring-1 ring-inset ${style.ring}`,
+      )}
+    >
+      {/* Card head — click to expand */}
+      <button
+        onClick={() => setExpanded((e) => !e)}
+        className="flex w-full flex-col gap-2 p-4 text-left"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1">
+              <DirectionIcon className="h-3 w-3 shrink-0 text-muted-foreground" />
+              <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                {kpi.name}
+              </span>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {hasConstituents && (
+              <span
+                className="rounded-full bg-violet-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-violet-700 dark:text-violet-400 ring-1 ring-inset ring-violet-500/30 tabular-nums"
+                title={`Composed of ${kpi.constituent_kris!.length} per-product KRIs`}
+              >
+                {kpi.constituent_kris!.length} KRIs
+              </span>
+            )}
+            {style && latest && (
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ring-1 ring-inset",
+                  style.chip,
+                )}
+              >
+                {latest.band}
+              </span>
+            )}
+            {expanded ? (
+              <ChevronUp className="h-4 w-4 text-muted-foreground" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+            )}
+          </div>
+        </div>
+
+        {latest ? (
+          <>
+            <div className="flex items-baseline gap-1">
+              <span className="text-2xl font-bold leading-none tabular-nums text-foreground">
+                {fmtKPIValue(latest.value, kpi.unit)}
+              </span>
+              <span className="text-xs text-muted-foreground">{unitSuffix(kpi.unit)}</span>
+            </div>
+            <div className="space-y-1">
+              <div className="relative h-1.5 w-full rounded-full bg-muted">
+                <div
+                  className={cn("absolute top-0 h-1.5 w-2 rounded-full ring-2 ring-card", style?.bar)}
+                  style={{ left: `calc(${positionPct * 100}% - 4px)` }}
+                />
+              </div>
+              <div className="flex justify-between text-[9px] tabular-nums text-muted-foreground">
+                <span>
+                  {fmtKPIValue(kpi.min_acceptable, kpi.unit)}
+                  {unitSuffix(kpi.unit)}
+                </span>
+                <span>
+                  {fmtKPIValue(kpi.max_acceptable, kpi.unit)}
+                  {unitSuffix(kpi.unit)}
+                </span>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="flex items-center gap-1.5 rounded-md border border-dashed border-border bg-muted/30 px-2 py-2 text-[10px] text-muted-foreground">
+            <Eye className="h-3 w-3" />
+            No observations for this segment
+          </div>
+        )}
+      </button>
+
+      {/* Expansion: constituent KRIs + Open detail link */}
+      {expanded && (
+        <div className="border-t border-border bg-muted/20 p-4">
+          {hasConstituents ? (
+            constituentItems.length > 0 ? (
+              <>
+                <div className="mb-2 flex items-center justify-between">
+                  <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Constituent KRIs ({constituentItems.length})
+                  </h4>
+                  <span className="text-[10px] text-muted-foreground/80">
+                    Editable — values + thresholds save instantly
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {constituentItems.map((item) => (
+                    <KRICompactRow key={item.id} item={item} />
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="rounded-md border border-dashed border-border bg-muted/30 px-3 py-3 text-[11px] text-muted-foreground">
+                This KPI is composed of {kpi.constituent_kris!.length} KRIs, but their values
+                haven&apos;t been recorded for the active domain yet. Use{" "}
+                <strong>Recalculate from Risks</strong> above or seed them via the data import.
+              </div>
+            )
+          ) : (
+            <div className="text-[11px] text-muted-foreground">
+              <span className="inline-flex items-center gap-1">
+                <Sparkles className="h-3 w-3" />
+                Direct-signal KPI (no constituent KRIs).
+              </span>{" "}
+              Use the chart for time-series and macro driver details.
+            </div>
+          )}
+          <div className="mt-3 flex justify-end">
+            <button
+              onClick={onOpenDetail}
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
+            >
+              <Eye className="h-3 w-3" />
+              View full detail (history + macro drivers)
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Tally pill ──────────────────────────────────────────────────────
+
+function TallyPill({
+  tone,
+  count,
+  label,
+}: {
+  tone: "emerald" | "amber" | "red" | "muted";
+  count: number;
+  label: string;
+}) {
+  const styles = {
+    emerald: "bg-emerald-500/10 text-emerald-700 ring-emerald-500/30 dark:text-emerald-400",
+    amber: "bg-amber-500/10 text-amber-700 ring-amber-500/30 dark:text-amber-400",
+    red: "bg-red-500/10 text-red-600 ring-red-500/30 dark:text-red-400",
+    muted: "bg-muted text-muted-foreground ring-border",
+  }[tone];
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ring-inset tabular-nums",
+        styles,
+      )}
+    >
+      <span className="font-bold">{count}</span>
+      <span className="opacity-80">{label}</span>
+    </span>
+  );
+}
+
+// ─── Page ────────────────────────────────────────────────────────────
+
 export default function RiskAppetitePage() {
-  const { items, loading, recalculating, error, lastRecalculate, fetchStatus, recalculate } =
-    useKRIStore();
-  const { selectedDomain } = useContextStore();
+  const {
+    items,
+    loading: kriLoading,
+    recalculating,
+    error,
+    lastRecalculate,
+    fetchStatus,
+    recalculate,
+  } = useKRIStore();
+  const { selectedDomain, selectedVertical } = useContextStore();
+
+  // KPI store — only used for retail vertical, but loading is idempotent.
+  const catalogue = useRetailKPIStore((s) => s.catalogue);
+  const latestBySlug = useRetailKPIStore((s) => s.latestBySlug);
+  const segment = useRetailKPIStore((s) => s.segment);
+  const refreshKey = useRetailKPIStore((s) => s.refreshKey);
+  const fetchCatalogue = useRetailKPIStore((s) => s.fetchCatalogue);
+  const setSegment = useRetailKPIStore((s) => s.setSegment);
+  const fetchLatestAll = useRetailKPIStore((s) => s.fetchLatestAll);
+
   const [showRecalcResult, setShowRecalcResult] = useState(false);
   const [lookbackDays, setLookbackDays] = useState(30);
+  const [segmentOpen, setSegmentOpen] = useState(false);
+  const [openKPISlug, setOpenKPISlug] = useState<string | null>(null);
 
+  const isRetail = selectedVertical === "retail_banking";
+
+  // Fetch KRI status (all verticals)
   useEffect(() => {
     fetchStatus();
   }, [fetchStatus, selectedDomain]);
 
+  // Fetch KPI catalogue once for retail
+  useEffect(() => {
+    if (isRetail) fetchCatalogue();
+  }, [isRetail, fetchCatalogue]);
+
+  // Refresh KPI latest values whenever the catalogue or segment changes
+  useEffect(() => {
+    if (isRetail && catalogue) fetchLatestAll();
+  }, [isRetail, catalogue, refreshKey, fetchLatestAll]);
+
+  // Toast on recalculate
   useEffect(() => {
     if (lastRecalculate) {
       setShowRecalcResult(true);
@@ -288,29 +673,83 @@ export default function RiskAppetitePage() {
     }
   }, [lastRecalculate]);
 
-  // Group items by domain when no domain is selected
-  const grouped = items.reduce<Record<string, KRIItem[]>>((acc, item) => {
-    const key = item.domain_name || item.domain_slug;
-    if (!acc[key]) acc[key] = [];
-    acc[key].push(item);
-    return acc;
-  }, {});
+  // KRI groupings + slug → item index
+  const kriBySlug = useMemo(() => {
+    const m: Record<string, KRIItem> = {};
+    items.forEach((it) => (m[it.variable_slug] = it));
+    return m;
+  }, [items]);
 
-  // Summary stats
-  const totalRed = items.filter((i) => i.status === "red").length;
-  const totalAmber = items.filter((i) => i.status === "amber").length;
-  const totalGreen = items.filter((i) => i.status === "green").length;
-  const totalNoData = items.filter((i) => i.status === "unknown").length;
+  const groupedKRIs = useMemo(() => {
+    return items.reduce<Record<string, KRIItem[]>>((acc, item) => {
+      const key = item.domain_name || item.domain_slug;
+      if (!acc[key]) acc[key] = [];
+      acc[key].push(item);
+      return acc;
+    }, {});
+  }, [items]);
+
+  // KPI groupings (retail only)
+  const groupedKPIs = useMemo(() => {
+    const out: Record<string, RetailKPI[]> = {};
+    if (!catalogue) return out;
+    for (const kpi of catalogue.kpis) {
+      (out[kpi.category_group] = out[kpi.category_group] || []).push(kpi);
+    }
+    return out;
+  }, [catalogue]);
+
+  // Set of KRI slugs that are constituents of some KPI — used to identify
+  // the "behavioural / leading" KRIs that don't roll up anywhere.
+  const constituentKRISlugs = useMemo(() => {
+    const s = new Set<string>();
+    if (!catalogue) return s;
+    catalogue.kpis.forEach((kpi) => {
+      kpi.constituent_kris?.forEach((c) => s.add(c.slug));
+    });
+    return s;
+  }, [catalogue]);
+
+  const behaviouralKRIs = useMemo(() => {
+    if (!isRetail) return [];
+    return items.filter((it) => !constituentKRISlugs.has(it.variable_slug));
+  }, [isRetail, items, constituentKRISlugs]);
+
+  // KRI tally
+  const kriTally = {
+    red: items.filter((i) => i.status === "red").length,
+    amber: items.filter((i) => i.status === "amber").length,
+    green: items.filter((i) => i.status === "green").length,
+    noData: items.filter((i) => i.status === "unknown").length,
+  };
+
+  // KPI tally
+  const kpiTally = useMemo(() => {
+    const t = { green: 0, amber: 0, red: 0, missing: 0 };
+    Object.values(latestBySlug).forEach((v) => {
+      if (!v) t.missing += 1;
+      else t[v.band] += 1;
+    });
+    return t;
+  }, [latestBySlug]);
+
+  const openKPI = openKPISlug ? catalogue?.kpis.find((k) => k.slug === openKPISlug) ?? null : null;
+  const activeSegmentCount = Object.values(segment).filter(Boolean).length;
+  const loading = kriLoading && items.length === 0;
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Risk Appetite Monitor</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
+            <Gauge className="h-6 w-6" />
+            Risk Appetite Monitor
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Track key risk indicators against defined thresholds. Values are computed from
-            processed risks or manually set.
+            {isRetail
+              ? "Portfolio KPIs with their constituent KRIs — one view of where the book is and what's driving each band."
+              : "Track key risk indicators against defined thresholds. Values are computed from processed risks or manually set."}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -341,43 +780,84 @@ export default function RiskAppetitePage() {
       {/* Recalculate result toast */}
       {showRecalcResult && lastRecalculate && (
         <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-950/30 dark:text-green-300">
-          Recalculated {lastRecalculate.updated} KRIs from{" "}
-          {lastRecalculate.total_risks_analyzed} risks ({lastRecalculate.lookback_days}
-          -day lookback). {lastRecalculate.unchanged} unchanged.
+          Recalculated {lastRecalculate.updated} KRIs from {lastRecalculate.total_risks_analyzed} risks
+          ({lastRecalculate.lookback_days}-day lookback). {lastRecalculate.unchanged} unchanged.
         </div>
       )}
 
-      {/* Summary bar */}
-      {!loading && items.length > 0 && (
-        <div className="grid grid-cols-4 gap-3">
-          <div className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3">
-            <div className="h-3 w-3 rounded-full bg-red-500" />
-            <div>
-              <p className="text-lg font-bold text-foreground">{totalRed}</p>
-              <p className="text-[10px] text-muted-foreground">Breached</p>
+      {/* Tallies — KPI tally surfaced for retail, KRI tally always */}
+      {!loading && (isRetail || items.length > 0) && (
+        <div
+          className={cn(
+            "grid gap-3",
+            isRetail ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1",
+          )}
+        >
+          {isRetail && (
+            <div className="rounded-lg border border-border bg-card p-4">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Portfolio KPIs
+                </span>
+                <span className="text-[10px] text-muted-foreground">
+                  {catalogue?.kpis.length ?? 0} tracked
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <TallyPill tone="emerald" count={kpiTally.green} label="green" />
+                <TallyPill tone="amber" count={kpiTally.amber} label="amber" />
+                <TallyPill tone="red" count={kpiTally.red} label="red" />
+                {kpiTally.missing > 0 && (
+                  <TallyPill tone="muted" count={kpiTally.missing} label="no data" />
+                )}
+              </div>
+            </div>
+          )}
+          <div className="rounded-lg border border-border bg-card p-4">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Per-product KRIs
+              </span>
+              <span className="text-[10px] text-muted-foreground">{items.length} tracked</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <TallyPill tone="red" count={kriTally.red} label="breached" />
+              <TallyPill tone="amber" count={kriTally.amber} label="approaching" />
+              <TallyPill tone="emerald" count={kriTally.green} label="within" />
+              {kriTally.noData > 0 && (
+                <TallyPill tone="muted" count={kriTally.noData} label="no data" />
+              )}
             </div>
           </div>
-          <div className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3">
-            <div className="h-3 w-3 rounded-full bg-amber-500" />
+        </div>
+      )}
+
+      {/* Segment selector (retail only, collapsible) */}
+      {isRetail && catalogue && (
+        <div>
+          <button
+            onClick={() => setSegmentOpen((o) => !o)}
+            className="flex w-full items-center justify-between rounded-lg border border-border bg-card px-4 py-3 text-left hover:bg-accent/30"
+          >
             <div>
-              <p className="text-lg font-bold text-foreground">{totalAmber}</p>
-              <p className="text-[10px] text-muted-foreground">Approaching</p>
+              <div className="text-sm font-semibold text-foreground">Segment filter</div>
+              <div className="text-[11px] text-muted-foreground">
+                {activeSegmentCount === 0
+                  ? "Showing aggregate (book-level) KPIs"
+                  : `Active: ${activeSegmentCount} dimension${activeSegmentCount === 1 ? "" : "s"} — values reflect this slice`}
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3">
-            <div className="h-3 w-3 rounded-full bg-green-500" />
-            <div>
-              <p className="text-lg font-bold text-foreground">{totalGreen}</p>
-              <p className="text-[10px] text-muted-foreground">Within Appetite</p>
+            {segmentOpen ? (
+              <ChevronUp className="h-4 w-4 text-muted-foreground" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+            )}
+          </button>
+          {segmentOpen && (
+            <div className="mt-2">
+              <SegmentSelector segment={segment} onChange={setSegment} />
             </div>
-          </div>
-          <div className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3">
-            <div className="h-3 w-3 rounded-full bg-gray-400" />
-            <div>
-              <p className="text-lg font-bold text-foreground">{totalNoData}</p>
-              <p className="text-[10px] text-muted-foreground">No Data</p>
-            </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -395,8 +875,8 @@ export default function RiskAppetitePage() {
         </div>
       )}
 
-      {/* Empty state */}
-      {!loading && !error && items.length === 0 && (
+      {/* Empty state — only when no KRIs AND (not retail OR no KPIs) */}
+      {!loading && !error && items.length === 0 && !(isRetail && (catalogue?.kpis.length ?? 0) > 0) && (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-20 text-center">
           <Activity className="mb-3 h-10 w-10 text-muted-foreground/50" />
           <p className="text-sm font-medium text-muted-foreground">No KRI data available</p>
@@ -406,8 +886,69 @@ export default function RiskAppetitePage() {
         </div>
       )}
 
-      {/* KRI cards grouped by domain */}
-      {!loading && !error && items.length > 0 && (
+      {/* Retail layout: KPIs grouped by category, then Behavioural KRIs */}
+      {!loading && !error && isRetail && catalogue && (
+        <>
+          {KPI_CATEGORY_ORDER.map((category) => {
+            const kpis = groupedKPIs[category];
+            if (!kpis || kpis.length === 0) return null;
+            return (
+              <section key={category} className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Layers className="h-3.5 w-3.5 text-muted-foreground" />
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    {category}
+                  </h2>
+                  <span className="text-[11px] text-muted-foreground/80">
+                    · {KPI_CATEGORY_DESCRIPTIONS[category]}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {kpis
+                    .slice()
+                    .sort((a, b) => a.display_order - b.display_order)
+                    .map((kpi) => {
+                      const constituents = (kpi.constituent_kris ?? [])
+                        .map((c) => kriBySlug[c.slug])
+                        .filter((it): it is KRIItem => !!it);
+                      return (
+                        <KPIPanel
+                          key={kpi.slug}
+                          kpi={kpi}
+                          latest={latestBySlug[kpi.slug] ?? null}
+                          constituentItems={constituents}
+                          onOpenDetail={() => setOpenKPISlug(kpi.slug)}
+                        />
+                      );
+                    })}
+                </div>
+              </section>
+            );
+          })}
+
+          {behaviouralKRIs.length > 0 && (
+            <section className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-3.5 w-3.5 text-muted-foreground" />
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Behavioural / Leading KRIs
+                </h2>
+                <span className="text-[11px] text-muted-foreground/80">
+                  · Per-product signals that don&apos;t roll up into a single KPI — track on their own.
+                </span>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {behaviouralKRIs.map((item) => (
+                  <KRICard key={item.id} item={item} />
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {/* Non-retail layout: KRI grid grouped by domain (preserved) */}
+      {!loading && !error && !isRetail && items.length > 0 && (
         <>
           {selectedDomain ? (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -416,7 +957,7 @@ export default function RiskAppetitePage() {
               ))}
             </div>
           ) : (
-            Object.entries(grouped).map(([domain, domainItems]) => (
+            Object.entries(groupedKRIs).map(([domain, domainItems]) => (
               <div key={domain}>
                 <h2 className="mb-3 text-lg font-semibold text-foreground">{domain}</h2>
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -429,6 +970,9 @@ export default function RiskAppetitePage() {
           )}
         </>
       )}
+
+      {/* KPI detail side panel (chart + macro elasticities) */}
+      {openKPI && <KPIDrilldown kpi={openKPI} onClose={() => setOpenKPISlug(null)} />}
     </div>
   );
 }

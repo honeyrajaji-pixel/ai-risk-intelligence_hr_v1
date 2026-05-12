@@ -50,6 +50,7 @@ import {
   type SankeyData,
   type ShockScenario,
 } from "@/stores/useMacroShockStore"
+import { useRetailKPIStore } from "@/stores/useRetailKPIStore"
 
 const KRI_COLOURS: Record<string, string> = {
   green: "bg-emerald-500/15 text-emerald-600 border-emerald-500/30",
@@ -59,11 +60,17 @@ const KRI_COLOURS: Record<string, string> = {
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
+  // Insurance
   short_term_motor: "Short-term · Motor",
   short_term_property: "Short-term · Property",
   life: "Life",
   investments: "Investments",
   cross_cutting: "Cross-cutting",
+  // Retail banking
+  mortgage: "Mortgage",
+  vehicle: "Vehicle Finance",
+  unsecured: "Unsecured / Personal",
+  card: "Credit Card",
 }
 
 const HORIZONS = [3, 6, 12, 24]
@@ -88,6 +95,65 @@ function fmtDelta(n: number): string {
 function deltaTone(n: number): string {
   if (Math.abs(n) < 0.05) return "text-muted-foreground"
   return n > 0 ? "text-red-500" : "text-emerald-500"
+}
+
+// Macros don't carry a `direction` field in the data model, but most have an
+// intuitive harmful direction (e.g. unemployment up = bad, JSE up = good).
+// This map encodes the convention used across the cascade visuals so a
+// "+50bps SA Repo" reads as harmful and "+5% JSE All-Share" reads as
+// favourable. Unknown macros fall back to `higher_is_worse`.
+const MACRO_DIRECTION_MAP: Record<string, "higher_is_better" | "higher_is_worse"> = {
+  // Risk / cost macros — higher = worse
+  gpr_index: "higher_is_worse",
+  brent_crude: "higher_is_worse",
+  usd_zar: "higher_is_worse",
+  global_reins_index: "higher_is_worse",
+  sa_cpi_yoy: "higher_is_worse",
+  sa_repo_rate: "higher_is_worse",
+  sarb_repo: "higher_is_worse",
+  sa_10y_bond_yield: "higher_is_worse",
+  sa_unemployment: "higher_is_worse",
+  sa_fuel_pump_price: "higher_is_worse",
+  // Asset / wealth macros — higher = better (favourable for the book)
+  sa_house_price_index: "higher_is_better",
+  jse_allshare: "higher_is_better",
+  jse_insurance: "higher_is_better",
+}
+
+// Normalize the two conventions used in the codebase:
+//   KRI direction: "higher_is_better" | "higher_is_worse"
+//   KPI direction: "higher_is_better" | "lower_is_better"
+// All other values (null, undefined, anything stray) default to higher_is_worse
+// since that's the dominant convention for risk metrics.
+function normalizeDirection(d: string | null | undefined): "higher_is_better" | "higher_is_worse" {
+  if (d === "higher_is_better") return "higher_is_better"
+  return "higher_is_worse"
+}
+
+// A move is "harmful" if the metric drifted in its bad direction.
+function isHarmfulMove(delta: number, direction: string | null | undefined): boolean {
+  if (Math.abs(delta) < 1e-9) return false
+  return normalizeDirection(direction) === "higher_is_better" ? delta < 0 : delta > 0
+}
+
+// Direction-aware version of deltaTone. Falls back to higher_is_worse when
+// direction is unknown (legacy behaviour).
+function deltaToneDir(n: number, direction: string | null | undefined): string {
+  if (Math.abs(n) < 0.05) return "text-muted-foreground"
+  return isHarmfulMove(n, direction) ? "text-red-500" : "text-emerald-500"
+}
+
+// Resolve direction for any node in the cascade given its slug/code and
+// whether it's a macro. Used by edge-colouring + card-tone logic.
+function directionForKey(
+  key: string,
+  isMacro: boolean,
+  microDirBySlug: Map<string, string | null | undefined>
+): "higher_is_better" | "higher_is_worse" {
+  if (isMacro) {
+    return MACRO_DIRECTION_MAP[key] ?? "higher_is_worse"
+  }
+  return normalizeDirection(microDirBySlug.get(key))
 }
 
 function shortLabel(name: string): string {
@@ -125,7 +191,12 @@ function ActiveShocksChip() {
             <span className="font-medium text-foreground/80">
               {shortLabel(byCode[c]?.name ?? c)}
             </span>
-            <span className={cn("font-semibold tabular-nums", deltaTone(dp))}>
+            <span
+              className={cn(
+                "font-semibold tabular-nums",
+                deltaToneDir(dp, MACRO_DIRECTION_MAP[c])
+              )}
+            >
               {fmtDelta(dp)}
             </span>
             <button
@@ -252,7 +323,9 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
                 <span
                   className={cn(
                     "min-w-[58px] text-right text-xs font-semibold tabular-nums transition-colors",
-                    isShocked ? deltaTone(value) : "text-muted-foreground/50"
+                    isShocked
+                      ? deltaToneDir(value, MACRO_DIRECTION_MAP[v.code])
+                      : "text-muted-foreground/50"
                   )}
                 >
                   {isShocked ? fmtDelta(value) : "—"}
@@ -453,7 +526,9 @@ function TemplateQuickPick() {
                     <span
                       className={cn(
                         "font-semibold",
-                        dp != null ? deltaTone(dp) : "text-muted-foreground"
+                        dp != null
+                          ? deltaToneDir(dp, MACRO_DIRECTION_MAP[code])
+                          : "text-muted-foreground"
                       )}
                     >
                       {dp != null ? fmtDelta(dp) : "abs"}
@@ -475,10 +550,15 @@ function TemplateQuickPick() {
 
 function HeadlineCards() {
   const result = useMacroShockStore((s) => s.result)
+  const micros = useMacroShockStore((s) => s.micros)
   if (!result) return null
   const headlines = result.summary_json.headlines
   const breachCount = result.summary_json.breach_count
   const headlineKeys = Object.keys(headlines)
+  // Headlines key on micro slug — look up direction so tone respects whether
+  // the metric is higher_is_better (approval/ECL) vs higher_is_worse (NPL/arrears).
+  const dirBySlug = new Map<string, string | null | undefined>()
+  micros.forEach((m) => dirBySlug.set(m.slug, m.kri_direction))
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -511,7 +591,12 @@ function HeadlineCards() {
               <span className="text-3xl font-semibold tabular-nums tracking-tight text-foreground">
                 {fmtNumber(row.v)}
               </span>
-              <span className={cn("text-xs font-semibold tabular-nums", deltaTone(row.delta_pct))}>
+              <span
+                className={cn(
+                  "text-xs font-semibold tabular-nums",
+                  deltaToneDir(row.delta_pct, dirBySlug.get(slug))
+                )}
+              >
                 {fmtDelta(row.delta_pct)}
               </span>
               <span className="ml-auto">
@@ -613,7 +698,12 @@ function MultiPeriodGrid() {
                       return (
                         <td key={p.t} className="px-2 py-1.5 text-right">
                           <div className="tabular-nums">{fmtNumber(p.v)}</div>
-                          <div className={cn("text-[10px] tabular-nums", deltaTone(p.delta_pct))}>
+                          <div
+                            className={cn(
+                              "text-[10px] tabular-nums",
+                              deltaToneDir(p.delta_pct, meta?.kri_direction)
+                            )}
+                          >
                             {fmtDelta(p.delta_pct)}
                           </div>
                           {hasBand && (
@@ -723,7 +813,12 @@ function MacroCascadeTable() {
                   {points.map((p) => (
                     <td key={p.t} className="px-2 py-1.5 text-right">
                       <div className="tabular-nums">{fmtNumber(p.v)}</div>
-                      <div className={cn("text-[10px] tabular-nums", deltaTone(p.delta_pct))}>
+                      <div
+                        className={cn(
+                          "text-[10px] tabular-nums",
+                          deltaToneDir(p.delta_pct, MACRO_DIRECTION_MAP[code])
+                        )}
+                      >
                         {fmtDelta(p.delta_pct)}
                       </div>
                     </td>
@@ -739,37 +834,227 @@ function MacroCascadeTable() {
 }
 
 function HistoricalTrendPanel() {
-  const { variables, series, fetchSeries } = useMacroShockStore()
+  const {
+    variables,
+    micros,
+    series,
+    microSeries,
+    fetchSeries,
+    fetchMicroSeries,
+  } = useMacroShockStore()
+  const selectedVertical = useContextStore((s) => s.selectedVertical)
+
+  // KPI catalogue + per-slug observation series come from useRetailKPIStore.
+  // We only need the read-side here; the unified /risk-appetite page is where
+  // segments are picked. Whatever segment is set there flows through to the
+  // KPI series shown in SD1 — single source of truth.
+  const kpiCatalogue = useRetailKPIStore((s) => s.catalogue)
+  const kpiObservations = useRetailKPIStore((s) => s.observations)
+  const kpiSegment = useRetailKPIStore((s) => s.segment)
+  const fetchKpiCatalogue = useRetailKPIStore((s) => s.fetchCatalogue)
+  const fetchKpiSeries = useRetailKPIStore((s) => s.fetchSeries)
+
   const [code, setCode] = useState<string>("usd_zar")
+  const [metricSource, setMetricSource] = useState<"kri" | "kpi">("kri")
+  const [microSlug, setMicroSlug] = useState<string>("")
+  const [kpiSlug, setKpiSlug] = useState<string>("")
+  const [indexed, setIndexed] = useState<boolean>(false)
+
+  // KPIs only exist for retail; if the user is on another vertical, force KRI
+  // mode and hide the toggle.
+  const kpiAvailable =
+    selectedVertical === "retail_banking" && (kpiCatalogue?.kpis.length ?? 0) > 0
+
+  // Lazy-load the KPI catalogue when the retail vertical is active — once it
+  // arrives the toggle becomes available without re-mounting the panel.
+  useEffect(() => {
+    if (selectedVertical === "retail_banking") fetchKpiCatalogue()
+  }, [selectedVertical, fetchKpiCatalogue])
+
+  // Pick a sensible default micro once the catalogue is loaded for the
+  // active vertical. Insurance → motor_claims_severity, retail → mortgage_npl_ratio.
+  useEffect(() => {
+    if (microSlug || micros.length === 0) return
+    const fallback =
+      selectedVertical === "retail_banking"
+        ? micros.find((m) => m.slug === "mortgage_npl_ratio")
+        : micros.find((m) => m.slug === "motor_claims_severity")
+    setMicroSlug((fallback ?? micros[0]).slug)
+  }, [micros, selectedVertical, microSlug])
+
+  // Default KPI selection: first KPI in the catalogue when retail mode loads.
+  useEffect(() => {
+    if (kpiSlug || !kpiAvailable) return
+    const first = kpiCatalogue?.kpis[0]
+    if (first) setKpiSlug(first.slug)
+  }, [kpiAvailable, kpiCatalogue, kpiSlug])
+
+  // Reset both selections + metric source when the vertical switches so the
+  // chart doesn't stay pinned to a retail metric after switching to insurance.
+  useEffect(() => {
+    setMicroSlug("")
+    setKpiSlug("")
+    if (selectedVertical !== "retail_banking") setMetricSource("kri")
+  }, [selectedVertical])
 
   useEffect(() => {
     fetchSeries(code)
   }, [code, fetchSeries])
 
-  const meta = variables.find((v) => v.code === code)
-  const data = series.map((p) => ({ date: p.date, value: p.value }))
+  useEffect(() => {
+    if (metricSource !== "kri" || !microSlug) return
+    fetchMicroSeries(microSlug, selectedVertical)
+  }, [metricSource, microSlug, selectedVertical, fetchMicroSeries])
+
+  useEffect(() => {
+    if (metricSource !== "kpi" || !kpiSlug) return
+    fetchKpiSeries(kpiSlug)
+  }, [metricSource, kpiSlug, kpiSegment, fetchKpiSeries])
+
+  const macroMeta = variables.find((v) => v.code === code)
+  const microMeta = micros.find((m) => m.slug === microSlug)
+  const kpiMeta = kpiCatalogue?.kpis.find((k) => k.slug === kpiSlug)
+
+  // The "secondary line" — KRI or KPI series, depending on metricSource.
+  // Both shapes carry {date, value}, so the chart code below stays uniform.
+  const secondarySeries = useMemo(() => {
+    if (metricSource === "kpi") {
+      const obs = kpiObservations[kpiSlug] ?? []
+      return obs.map((p) => ({ date: p.date, value: p.value }))
+    }
+    return microSeries.map((p) => ({ date: p.date, value: p.value }))
+  }, [metricSource, kpiObservations, kpiSlug, microSeries])
+
+  // Merge macro + secondary into a single dataset keyed on YYYY-MM (decimated
+  // server-side to one point per month). For "indexed to 100" mode, divide
+  // every observation by its series' first observation × 100, so both lines
+  // share the [100, …] starting point and visual co-movement is honest.
+  const data = useMemo(() => {
+    const byMonth = new Map<
+      string,
+      { date: string; macro?: number; micro?: number }
+    >()
+    const macroBase = series[0]?.value
+    const secondaryBase = secondarySeries[0]?.value
+    series.forEach((p) => {
+      const key = p.date.slice(0, 7)
+      const v = indexed && macroBase ? (p.value / macroBase) * 100 : p.value
+      byMonth.set(key, { ...(byMonth.get(key) ?? { date: p.date }), macro: v })
+    })
+    secondarySeries.forEach((p) => {
+      const key = p.date.slice(0, 7)
+      const v = indexed && secondaryBase ? (p.value / secondaryBase) * 100 : p.value
+      byMonth.set(key, { ...(byMonth.get(key) ?? { date: p.date }), micro: v })
+    })
+    return Array.from(byMonth.values()).sort((a, b) =>
+      a.date.localeCompare(b.date)
+    )
+  }, [series, secondarySeries, indexed])
+
+  const macroLast = series[series.length - 1]
+  const secondaryLast = secondarySeries[secondarySeries.length - 1]
+  const anchorCode = microSeries[0]?.anchor_code
+  const activeSegmentCount = Object.values(kpiSegment).filter(Boolean).length
 
   return (
     <Card padding="md">
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex items-center justify-between gap-3">
         <SectionMarker
           number="SD1"
-          title="Historic Trends (real, sourced)"
+          title="Historic Trends — Macro × Micro (real + synthetic-anchored)"
           icon={<TrendingUp className="h-4 w-4" />}
         />
-        <select
-          className="rounded-md border border-border bg-background px-2 py-1 text-xs"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-        >
-          {variables.map((v) => (
-            <option key={v.code} value={v.code}>
-              {v.name}
-            </option>
-          ))}
-        </select>
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+            <input
+              type="checkbox"
+              className="h-3 w-3"
+              checked={indexed}
+              onChange={(e) => setIndexed(e.target.checked)}
+            />
+            Indexed to 100
+          </label>
+        </div>
       </div>
-      <div className="text-[11px] text-muted-foreground mb-2">{meta?.description}</div>
+
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px]">
+        <div className="flex items-center gap-2">
+          <span className="inline-block h-2 w-3 rounded-sm" style={{ background: "hsl(var(--primary))" }} />
+          <span className="text-muted-foreground">Macro</span>
+          <select
+            className="rounded-md border border-border bg-background px-2 py-1 text-xs"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          >
+            {variables.map((v) => (
+              <option key={v.code} value={v.code}>
+                {v.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="inline-block h-2 w-3 rounded-sm bg-amber-500" />
+          {/* KPI ↔ KRI source toggle (retail vertical only). KPIs carry richer
+              segmented observations and a stronger parent-level signal; KRIs
+              are per-product. Either way, the second line on the chart is the
+              metric the user picked here. */}
+          {kpiAvailable ? (
+            <div className="inline-flex rounded-md border border-border overflow-hidden">
+              <button
+                onClick={() => setMetricSource("kri")}
+                className={cn(
+                  "px-2 py-1 text-[10px] font-semibold",
+                  metricSource === "kri"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                KRI
+              </button>
+              <button
+                onClick={() => setMetricSource("kpi")}
+                className={cn(
+                  "px-2 py-1 text-[10px] font-semibold",
+                  metricSource === "kpi"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                KPI
+              </button>
+            </div>
+          ) : (
+            <span className="text-muted-foreground">Micro</span>
+          )}
+          {metricSource === "kpi" ? (
+            <select
+              className="rounded-md border border-border bg-background px-2 py-1 text-xs"
+              value={kpiSlug}
+              onChange={(e) => setKpiSlug(e.target.value)}
+            >
+              {(kpiCatalogue?.kpis ?? []).map((k) => (
+                <option key={k.slug} value={k.slug}>
+                  {k.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select
+              className="rounded-md border border-border bg-background px-2 py-1 text-xs"
+              value={microSlug}
+              onChange={(e) => setMicroSlug(e.target.value)}
+            >
+              {micros.map((m) => (
+                <option key={m.slug} value={m.slug}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </div>
+
       <div className="h-64 w-full">
         <ResponsiveContainer>
           <LineChart data={data} margin={{ top: 5, right: 10, bottom: 5, left: 0 }}>
@@ -779,16 +1064,94 @@ function HistoricalTrendPanel() {
               tickFormatter={(d) => d.slice(0, 7)}
               minTickGap={40}
             />
-            <YAxis tick={{ fontSize: 10 }} domain={["auto", "auto"]} />
-            <Tooltip contentStyle={{ fontSize: 12 }} formatter={(v: any) => fmtNumber(Number(v), 4)} />
-            <Line type="monotone" dataKey="value" stroke="hsl(var(--primary))" dot={false} strokeWidth={1.5} />
+            <YAxis
+              yAxisId="left"
+              tick={{ fontSize: 10, fill: "hsl(var(--primary))" }}
+              domain={["auto", "auto"]}
+            />
+            <YAxis
+              yAxisId="right"
+              orientation="right"
+              tick={{ fontSize: 10, fill: "rgb(245, 158, 11)" }}
+              domain={["auto", "auto"]}
+            />
+            <Tooltip
+              contentStyle={{ fontSize: 12 }}
+              formatter={(v: any, name: string) => [
+                fmtNumber(Number(v), 4),
+                name === "macro"
+                  ? macroMeta?.name
+                  : metricSource === "kpi"
+                    ? kpiMeta?.name ?? "KPI"
+                    : microMeta?.name ?? "Micro",
+              ]}
+            />
+            <Line
+              yAxisId="left"
+              type="monotone"
+              dataKey="macro"
+              stroke="hsl(var(--primary))"
+              dot={false}
+              strokeWidth={1.5}
+              connectNulls
+            />
+            <Line
+              yAxisId="right"
+              type="monotone"
+              dataKey="micro"
+              stroke="rgb(245, 158, 11)"
+              dot={false}
+              strokeWidth={1.5}
+              connectNulls
+            />
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <div className="mt-1 text-[10px] text-muted-foreground">
-        {data.length} observations · latest: {data[data.length - 1]?.date} ={" "}
-        {data[data.length - 1] ? fmtNumber(data[data.length - 1].value, 4) : "—"} {meta?.unit}
+
+      <div className="mt-2 grid grid-cols-1 gap-1 text-[10px] text-muted-foreground sm:grid-cols-2">
+        <div>
+          <span className="font-medium text-foreground/80">Macro:</span>{" "}
+          {series.length} obs · latest {macroLast?.date} ={" "}
+          {macroLast ? fmtNumber(macroLast.value, 4) : "—"} {macroMeta?.unit}
+        </div>
+        <div>
+          <span className="font-medium text-foreground/80">
+            {metricSource === "kpi" ? "KPI" : "Micro"}:
+          </span>{" "}
+          {secondarySeries.length > 0 ? (
+            <>
+              {secondarySeries.length} obs · latest {secondaryLast?.date} ={" "}
+              {secondaryLast ? fmtNumber(secondaryLast.value, 4) : "—"}{" "}
+              {metricSource === "kpi"
+                ? kpiMeta?.unit === "percent"
+                  ? "%"
+                  : kpiMeta?.unit ?? ""
+                : microMeta?.baseline_unit}
+              {metricSource === "kri" && anchorCode && (
+                <span className="ml-1 italic">· synthetic-anchored to {anchorCode}</span>
+              )}
+              {metricSource === "kpi" && activeSegmentCount > 0 && (
+                <span className="ml-1 italic">
+                  · segment: {activeSegmentCount} dim
+                  {activeSegmentCount === 1 ? "" : "s"} active
+                </span>
+              )}
+              {metricSource === "kpi" && activeSegmentCount === 0 && (
+                <span className="ml-1 italic">· book-level aggregate</span>
+              )}
+            </>
+          ) : (
+            <span className="italic">
+              {metricSource === "kpi"
+                ? "no observations for this segment"
+                : "no series available (anchor not persisted — see SD2.2 driver chain)"}
+            </span>
+          )}
+        </div>
       </div>
+      {macroMeta?.description && (
+        <div className="mt-2 text-[11px] text-muted-foreground/80">{macroMeta.description}</div>
+      )}
     </Card>
   )
 }
@@ -884,7 +1247,7 @@ function MicroElasticityPanel() {
       >
         <SectionMarker
           number="SD2.2"
-          title="Methodology — Macro to Micro Elasticity Matrix (curated vs OLS-fitted)"
+          title="Methodology — Macro to Business Impact Matrix (curated vs OLS-fitted)"
         />
         {open ? (
           <ChevronUp className="h-4 w-4 text-muted-foreground" />
@@ -969,7 +1332,7 @@ function NarrativePanel() {
     <Card padding="md" className="border-l-4 border-l-primary">
       <CardHeader>
         <SectionMarker
-          number="S4"
+          number="S5"
           title="CRO Narrative — generated from this run"
           icon={<MessageSquare className="h-4 w-4" />}
         />
@@ -1021,6 +1384,7 @@ interface FlowNode {
   delta_pct: number | null
   kri_status: string | null
   group?: string     // sub-grouping (insurance category)
+  direction: "higher_is_better" | "higher_is_worse"
 }
 
 interface FlowEdge {
@@ -1030,10 +1394,14 @@ interface FlowEdge {
   elasticity: number
   lag_months: number
   rationale?: string | null
-  signPositive: boolean // direction of source delta — used for colour
+  signPositive: boolean // direction of source delta — kept for legacy
+  // True iff the contribution drags the TARGET in its harmful direction.
+  // This is what edge colour and label tone should key off, not signPositive.
+  harmful: boolean
 }
 
 const MICRO_NAME_MAP: Record<string, string> = {
+  // Insurance
   motor_combined_ratio: "Motor Combined Ratio",
   motor_claims_severity: "Motor Claims Severity",
   motor_claims_frequency: "Motor Claims Frequency",
@@ -1047,28 +1415,60 @@ const MICRO_NAME_MAP: Record<string, string> = {
   life_lapse_rate: "Life Lapse Rate",
   investment_portfolio_yield: "Investment Yield",
   operating_expense_ratio: "OPEX Ratio",
+  // Retail banking — mortgage
+  mortgage_npl_ratio: "Mortgage NPL",
+  mortgage_arrears_90d: "Mortgage 90d Arrears",
+  mortgage_ltv_migration: "Mortgage LTV>90% Share",
+  mortgage_ecl_coverage: "Mortgage ECL Coverage",
+  mortgage_approval_rate: "Mortgage Approval Rate",
+  mortgage_pti: "Mortgage PTI",
+  // Retail banking — vehicle
+  vehicle_npl_ratio: "Vehicle NPL",
+  vehicle_arrears_30d: "Vehicle 30d Arrears",
+  vehicle_write_off_ratio: "Vehicle Write-off",
+  vehicle_approval_rate: "Vehicle Approval Rate",
+  // Retail banking — unsecured
+  unsecured_npl_ratio: "Unsecured NPL",
+  unsecured_dsti: "DSTI",
+  unsecured_balance_growth: "Unsecured Balance Growth",
+  unsecured_approval_rate: "Personal Loan Approval",
+  // Retail banking — card
+  card_npl_ratio: "Card NPL",
+  card_revolver_rate: "Card Revolver Rate",
+  card_spend_velocity: "Card Spend Velocity",
+  card_approval_rate: "Card Approval Rate",
 }
 
 const MACRO_NAME_MAP: Record<string, string> = {
+  // Shared / global
   brent_crude: "Brent Crude",
   usd_zar: "USD/ZAR",
   gpr_index: "GPR Index",
   global_reins_index: "Reinsurance Pricing",
+  // SA macro
   sa_cpi_yoy: "SA CPI YoY",
   sa_repo_rate: "SARB Repo",
+  sarb_repo: "SARB Repo",
   sa_10y_bond_yield: "SA 10Y Yield",
   jse_allshare: "JSE All-Share",
   jse_insurance: "JSE Insurance",
   sa_unemployment: "SA Unemployment",
   sa_fuel_pump_price: "Fuel Pump Price",
+  sa_house_price_index: "SA House Prices",
 }
 
 const CATEGORY_ORDER = [
+  // Insurance
   "short_term_motor",
   "short_term_property",
   "life",
   "investments",
   "cross_cutting",
+  // Retail banking
+  "mortgage",
+  "vehicle",
+  "unsecured",
+  "card",
 ]
 
 // Each macro is permanently assigned to one of 4 themed columns.
@@ -1078,10 +1478,13 @@ const CATEGORY_ORDER = [
 //   col 2 = SA Macro (real economy + financial)
 //   col 3 = ABSA Insurance KRIs (grouped by business line within the column)
 const MACRO_COLUMN_INDEX: Record<string, number> = {
+  // Apex / global trigger
   gpr_index: 0,
+  // Global markets
   brent_crude: 1,
   usd_zar: 1,
   global_reins_index: 1,
+  // SA macro — insurance
   sa_fuel_pump_price: 2,
   sa_cpi_yoy: 2,
   sa_unemployment: 2,
@@ -1089,6 +1492,9 @@ const MACRO_COLUMN_INDEX: Record<string, number> = {
   sa_10y_bond_yield: 2,
   jse_allshare: 2,
   jse_insurance: 2,
+  // SA macro — retail banking
+  sarb_repo: 2,
+  sa_house_price_index: 2,
 }
 
 const COLUMN_META = [
@@ -1232,7 +1638,12 @@ function ImpactRow({
             {fmtNumber(last.baseline)} →
           </span>
           <span className="text-base font-bold tabular-nums">{fmtNumber(last.v)}</span>
-          <span className={cn("font-semibold tabular-nums", deltaTone(last.delta_pct))}>
+          <span
+            className={cn(
+              "font-semibold tabular-nums",
+              deltaToneDir(last.delta_pct, meta?.kri_direction)
+            )}
+          >
             {fmtDelta(last.delta_pct)}
           </span>
           {open ? (
@@ -1263,6 +1674,7 @@ interface TraceLayer {
     delta_pct: number | null
     kri_status: string | null
     isMacro: boolean
+    direction: "higher_is_better" | "higher_is_worse"
   }>
 }
 
@@ -1276,6 +1688,7 @@ function TraceMiniGraph({
   microMeta: Record<string, InsuranceMicroVariable>
 }) {
   const fetchTrace = useMacroShockStore((s) => s.fetchTrace)
+  const result = useMacroShockStore((s) => s.result)
   const [trace, setTrace] = useState<SankeyData | null>(null)
   const [loading, setLoading] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -1339,19 +1752,92 @@ function TraceMiniGraph({
           const label = isMacro
             ? MACRO_NAME_MAP[n.name] ?? n.name
             : MICRO_NAME_MAP[n.name] ?? n.name
+          const direction: "higher_is_better" | "higher_is_worse" = isMacro
+            ? MACRO_DIRECTION_MAP[n.name] ?? "higher_is_worse"
+            : normalizeDirection(microMeta[n.name]?.kri_direction)
           return {
             key: n.name,
             label,
             delta_pct: n.delta_pct,
             kri_status: n.kri_status,
             isMacro,
+            direction,
           }
         })
         .sort((a, b) => Math.abs(b.delta_pct ?? 0) - Math.abs(a.delta_pct ?? 0))
       if (nodesAtLevel.length > 0) out.push({ level: maxLvl - l, nodes: nodesAtLevel })
     }
     return out
-  }, [trace, target])
+  }, [trace, target, microMeta])
+
+  // Stable per-node short identifiers (M1, M2... for macros; K1, K2... for
+  // micros). Used as compact references in the Drivers list so we don't have
+  // to repeat long names inside each downstream card. Outcome card (rightmost
+  // layer) gets no ID — it IS the focus of the view.
+  const nodeIds = useMemo(() => {
+    const ids = new Map<string, string>()
+    if (layers.length === 0) return ids
+    const outcomeLayerIdx = layers.length - 1
+    let mCounter = 0
+    let kCounter = 0
+    layers.forEach((layer, li) => {
+      if (li === outcomeLayerIdx) return
+      layer.nodes.forEach((n) => {
+        if (n.isMacro) {
+          mCounter += 1
+          ids.set(n.key, `M${mCounter}`)
+        } else {
+          kCounter += 1
+          ids.set(n.key, `K${kCounter}`)
+        }
+      })
+    })
+    return ids
+  }, [layers])
+
+  // Pre-compute incoming-edge attribution per node: which drivers fed into
+  // each target with what elasticity / lag / signed contribution. Rendered
+  // inside each target card so labels never crowd the arrows.
+  const incomingByTarget = useMemo(() => {
+    const map = new Map<string, Array<{
+      sourceKey: string
+      sourceLabel: string
+      elasticity: number
+      lag_months: number
+      contribution: number
+    }>>()
+    if (!trace) return map
+    trace.links.forEach((l) => {
+      const sName = trace.nodes[l.source]?.name
+      const tName = trace.nodes[l.target]?.name
+      if (!sName || !tName) return
+      const srcDelta = trace.nodes[l.source]?.delta_pct ?? 0
+      const contribution = srcDelta * l.elasticity
+      const arr = map.get(tName) ?? []
+      arr.push({
+        sourceKey: sName,
+        sourceLabel: MACRO_NAME_MAP[sName] ?? MICRO_NAME_MAP[sName] ?? sName,
+        elasticity: l.elasticity,
+        lag_months: l.lag_months,
+        contribution,
+      })
+      // largest absolute contribution first
+      arr.sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution))
+      map.set(tName, arr)
+    })
+    return map
+  }, [trace])
+
+  // Which source→target edges are the DOMINANT driver of their target?
+  // Used to highlight the primary cascade path with a thicker, fully-opaque arrow.
+  const dominantEdgeKeys = useMemo(() => {
+    const set = new Set<string>()
+    incomingByTarget.forEach((drivers, target) => {
+      const top = drivers[0]
+      if (top) set.add(`${top.sourceKey}→${target}`)
+    })
+    return set
+  }, [incomingByTarget])
 
   useLayoutEffect(() => {
     if (!trace || layers.length === 0) return
@@ -1376,15 +1862,27 @@ function TraceMiniGraph({
         const y2 = tb.top + tb.height / 2 - containerBox.top
         const cx = (x1 + x2) / 2
         const d = `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`
-        const width = 1.5 + Math.min(l.value / 5, 6)
-        // determine sign: source delta * elasticity
         const srcDelta = trace.nodes[l.source]?.delta_pct ?? 0
-        const positive = srcDelta * l.elasticity > 0
+        const contribution = srcDelta * l.elasticity
+        const magnitude = Math.abs(contribution)
+        const isDominant = dominantEdgeKeys.has(`${sName}→${tName}`)
+        // Direction-aware colouring: red iff this contribution drags the
+        // target in its harmful direction. `contribution` is in target-space,
+        // so we just ask "is this delta harmful for the target's direction?".
+        const targetNode = trace.nodes[l.target]
+        const targetIsMacro = targetNode?.tier !== 3
+        const targetDirection = targetIsMacro
+          ? MACRO_DIRECTION_MAP[tName] ?? "higher_is_worse"
+          : normalizeDirection(microMeta[tName]?.kri_direction)
+        const harmful = isHarmfulMove(contribution, targetDirection)
+        // Arrows are now purely visual flow cues. Width still encodes
+        // magnitude, but no on-arrow label competes with card content.
+        const width = isDominant ? Math.max(2.5, 1.5 + Math.min(magnitude / 2, 5)) : 1.5
         paths.push({
           d,
           width,
-          color: positive ? "#ef4444" : "#10b981",
-          label: `×${l.elasticity}${l.lag_months > 0 ? ` lag ${l.lag_months}M` : ""}`,
+          color: harmful ? "#ef4444" : "#10b981",
+          label: "",  // labels now live in the target card's "Drivers" list
           midX: cx,
           midY: (y1 + y2) / 2,
         })
@@ -1395,7 +1893,7 @@ function TraceMiniGraph({
     const ro = new ResizeObserver(compute)
     ro.observe(container)
     return () => ro.disconnect()
-  }, [trace, layers])
+  }, [trace, layers, dominantEdgeKeys])
 
   if (loading) {
     return <div className="text-xs text-muted-foreground">Loading trace…</div>
@@ -1423,72 +1921,67 @@ function TraceMiniGraph({
   const totalContrib = directContribs.reduce((sum, c) => sum + c.contribution, 0)
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative overflow-x-auto">
       {/* SVG overlay for arrows */}
-      <svg className="pointer-events-none absolute inset-0 h-full w-full" style={{ zIndex: 0 }}>
-        <defs>
-          <marker
-            id={`arrow-red-${target}`}
-            viewBox="0 0 10 10"
-            refX="9"
-            refY="5"
-            markerWidth="6"
-            markerHeight="6"
-            orient="auto"
-          >
-            <path d="M0,0 L10,5 L0,10 z" fill="#ef4444" />
-          </marker>
-          <marker
-            id={`arrow-green-${target}`}
-            viewBox="0 0 10 10"
-            refX="9"
-            refY="5"
-            markerWidth="6"
-            markerHeight="6"
-            orient="auto"
-          >
-            <path d="M0,0 L10,5 L0,10 z" fill="#10b981" />
-          </marker>
-        </defs>
-        {edgePaths.map((p, i) => (
-          <g key={i}>
+      <svg
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        style={{ zIndex: 0 }}
+      >
+        {/* Pure visual flow cues — no arrowheads, no labels. Thin lines with
+            rounded caps + opacity-encoded importance. The card content carries
+            all numeric attribution; arrows only serve to trace the eye from
+            one card to the next. */}
+        {edgePaths.map((p, i) => {
+          const isDominant = p.width >= 2.5
+          // Subtle, rather than dominant. Even the "thick" dominant edge tops
+          // out at 1.75px — the line is a hint, not a billboard.
+          const w = isDominant ? 1.75 : 1
+          const op = isDominant ? 0.65 : 0.25
+          return (
             <path
+              key={i}
               d={p.d}
               stroke={p.color}
-              strokeWidth={p.width}
-              strokeOpacity={0.85}
+              strokeWidth={w}
+              strokeOpacity={op}
+              strokeLinecap="round"
               fill="none"
-              markerEnd={`url(#${p.color === "#ef4444" ? `arrow-red-${target}` : `arrow-green-${target}`
-                })`}
             />
-            <rect
-              x={p.midX - 32}
-              y={p.midY - 9}
-              width={64}
-              height={14}
-              rx={3}
-              fill="hsl(var(--card))"
-              fillOpacity={0.95}
-              stroke="hsl(var(--border))"
-              strokeWidth={0.5}
+          )
+        })}
+        {/* Tiny terminator dot at the target end of each edge — softer than an
+            arrowhead, still gives a sense of direction. Drawn only for dominant
+            edges so the non-dominant connections stay quiet. */}
+        {edgePaths.map((p, i) => {
+          const isDominant = p.width >= 2.5
+          if (!isDominant) return null
+          // Extract end coordinates from the path's last "C…,Xend,Yend" segment.
+          // Path format produced above: `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`
+          const m = p.d.match(/([-\d.]+),([-\d.]+)\s*$/)
+          if (!m) return null
+          const ex = parseFloat(m[1])
+          const ey = parseFloat(m[2])
+          return (
+            <circle
+              key={`dot-${i}`}
+              cx={ex}
+              cy={ey}
+              r={2.5}
+              fill={p.color}
+              fillOpacity={0.65}
             />
-            <text
-              x={p.midX}
-              y={p.midY + 1}
-              fontSize={9}
-              textAnchor="middle"
-              dominantBaseline="middle"
-              fill="hsl(var(--muted-foreground))"
-            >
-              {p.label}
-            </text>
-          </g>
-        ))}
+          )
+        })}
       </svg>
 
       <div
         className="relative z-10 grid gap-x-6 gap-y-2"
-        style={{ gridTemplateColumns: `repeat(${layers.length}, minmax(0, 1fr))` }}
+        style={{
+          // Each layer gets at least 150px so values and deltas don't get
+          // clipped on busy cascades. When the cascade has many layers the
+          // outer wrapper scrolls horizontally rather than truncating content.
+          gridTemplateColumns: `repeat(${layers.length}, minmax(150px, 1fr))`,
+        }}
       >
         {layers.map((layer, li) => (
           <div key={li}>
@@ -1499,37 +1992,173 @@ function TraceMiniGraph({
                   ? "Outcome"
                   : `Step ${li}`}
             </div>
-            <div className="space-y-1.5">
-              {layer.nodes.map((n) => (
-                <div
-                  key={n.key}
-                  ref={(el) => {
-                    if (el) cardRefs.current.set(n.key, el)
-                    else cardRefs.current.delete(n.key)
-                  }}
-                  className={cn(
-                    "rounded border bg-background px-2 py-1 text-xs",
-                    n.kri_status === "red" && "border-red-500/40 bg-red-500/5",
-                    n.kri_status === "amber" && "border-amber-500/40 bg-amber-500/5",
-                    n.kri_status === "green" && "border-emerald-500/40 bg-emerald-500/5",
-                    !n.kri_status && "border-border"
-                  )}
-                >
-                  <div className="truncate font-medium" title={n.label}>
-                    {n.label}
-                  </div>
-                  {n.delta_pct != null && (
-                    <div
-                      className={cn(
-                        "text-[11px] font-semibold tabular-nums",
-                        deltaTone(n.delta_pct)
+            <div className="space-y-2">
+              {layer.nodes.map((n) => {
+                const macroSeries = result?.macro_results_json?.[n.key]
+                const microSeries = result?.micro_results_json?.[n.key]
+                const series = macroSeries ?? microSeries ?? null
+                const lastPoint = series && series.length > 0 ? series[series.length - 1] : null
+                const baseline = lastPoint?.baseline ?? null
+                const projected = lastPoint?.v ?? null
+                const isOutcome = li === layers.length - 1
+                const drivers = incomingByTarget.get(n.key) ?? []
+                return (
+                  <div
+                    key={n.key}
+                    ref={(el) => {
+                      if (el) cardRefs.current.set(n.key, el)
+                      else cardRefs.current.delete(n.key)
+                    }}
+                    className={cn(
+                      "rounded-md border bg-background text-xs overflow-hidden",
+                      isOutcome && "shadow-sm",
+                      n.kri_status === "red" && "border-red-500/50 bg-red-500/5",
+                      n.kri_status === "amber" && "border-amber-500/50 bg-amber-500/5",
+                      n.kri_status === "green" && "border-emerald-500/50 bg-emerald-500/5",
+                      !n.kri_status && "border-border"
+                    )}
+                  >
+                    {/* Header — id badge + name + baseline → projected + delta */}
+                    <div className={cn("px-2.5", isOutcome ? "py-2" : "py-1.5")}>
+                      <div className="flex items-start gap-1.5">
+                        {nodeIds.get(n.key) && (
+                          <span
+                            className={cn(
+                              "mt-px shrink-0 rounded border px-1 py-px font-mono text-[9px] font-bold tracking-wider tabular-nums",
+                              n.isMacro
+                                ? "border-primary/30 bg-primary/10 text-primary"
+                                : "border-indigo-400/30 bg-indigo-400/10 text-indigo-500 dark:text-indigo-300"
+                            )}
+                            aria-label={`identifier ${nodeIds.get(n.key)}`}
+                          >
+                            {nodeIds.get(n.key)}
+                          </span>
+                        )}
+                        <div
+                          className="min-w-0 flex-1 break-words font-medium leading-tight line-clamp-2"
+                          title={n.label}
+                        >
+                          {n.label}
+                        </div>
+                      </div>
+                      {baseline != null && projected != null ? (
+                        <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                          <span className="text-[10px] text-muted-foreground tabular-nums">
+                            {fmtNumber(baseline)}
+                          </span>
+                          <span className="text-[9px] text-muted-foreground">→</span>
+                          <span
+                            className={cn(
+                              "tabular-nums font-bold",
+                              isOutcome ? "text-base" : "text-xs",
+                            )}
+                          >
+                            {fmtNumber(projected)}
+                          </span>
+                          {n.delta_pct != null && (
+                            <span
+                              className={cn(
+                                // basis-full forces the delta onto its own line
+                                // when the card is narrow, so values never get
+                                // clipped. On wider cards `ml-auto` still pulls
+                                // it to the right edge of the same row.
+                                "ml-auto whitespace-nowrap text-[10px] font-semibold tabular-nums",
+                                deltaToneDir(n.delta_pct, n.direction)
+                              )}
+                            >
+                              {fmtDelta(n.delta_pct)}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        n.delta_pct != null && (
+                          <div
+                            className={cn(
+                              "text-[11px] font-semibold tabular-nums",
+                              deltaToneDir(n.delta_pct, n.direction)
+                            )}
+                          >
+                            {fmtDelta(n.delta_pct)}
+                          </div>
+                        )
                       )}
-                    >
-                      {fmtDelta(n.delta_pct)}
                     </div>
-                  )}
-                </div>
-              ))}
+
+                    {/* Drivers — replaces the on-arrow labels. Lists every
+                        upstream contributor for this card with its signed
+                        contribution at horizon. */}
+                    {drivers.length > 0 && (
+                      <div className="border-t border-border/60 bg-muted/30 px-2.5 py-1.5">
+                        <div className="mb-1 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          Drivers
+                        </div>
+                        <ul className="space-y-0.5">
+                          {drivers.map((d, i) => {
+                            const isDom = i === 0 && drivers.length > 1
+                            const sign = d.contribution > 0 ? "+" : ""
+                            const driverId = nodeIds.get(d.sourceKey)
+                            const isMacroDriver = !!(MACRO_NAME_MAP[d.sourceKey])
+                            return (
+                              <li
+                                key={`${d.sourceKey}-${i}`}
+                                className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px]"
+                              >
+                                {isDom ? (
+                                  <span
+                                    aria-label="dominant driver"
+                                    className="text-[8px] leading-none text-amber-500"
+                                  >
+                                    ★
+                                  </span>
+                                ) : (
+                                  <span className="w-2" aria-hidden="true" />
+                                )}
+                                {driverId ? (
+                                  <span
+                                    className={cn(
+                                      "shrink-0 rounded border px-1 py-px font-mono text-[9px] font-bold tracking-wider tabular-nums",
+                                      isMacroDriver
+                                        ? "border-primary/30 bg-primary/10 text-primary"
+                                        : "border-indigo-400/30 bg-indigo-400/10 text-indigo-500 dark:text-indigo-300"
+                                    )}
+                                    title={d.sourceLabel}
+                                  >
+                                    {driverId}
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="min-w-0 flex-1 truncate text-foreground/80"
+                                    title={d.sourceLabel}
+                                  >
+                                    {d.sourceLabel}
+                                  </span>
+                                )}
+                                <span className="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground text-[9px]">
+                                  ×{d.elasticity}
+                                  {d.lag_months ? ` · ${d.lag_months}M` : ""}
+                                </span>
+                                <span
+                                  className={cn(
+                                    // ml-auto keeps the pp value pinned to the
+                                    // right edge of whichever line it ends up
+                                    // on after wrapping.
+                                    "ml-auto shrink-0 whitespace-nowrap tabular-nums font-semibold",
+                                    // contribution is in TARGET-space (this card's metric).
+                                    // Harmfulness is governed by the target's direction.
+                                    deltaToneDir(d.contribution, n.direction)
+                                  )}
+                                >
+                                  {sign}{d.contribution.toFixed(2)}pp
+                                </span>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           </div>
         ))}
@@ -1564,6 +2193,288 @@ function TraceMiniGraph({
 // ---------------------------------------------------------------------------
 // Wrapper that toggles between Impact Analysis and Cascade Flow
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// S5 — Projected Portfolio KPIs (retail only)
+// Cascades macro deltas through `macro_kpi_links` and shows each KPI's
+// projected value at horizon, classified against its acceptable band.
+// Independent of S3 micro cascade — KPIs are portfolio-aggregate, micros
+// are per-product. Both views coexist; this is the higher-level one.
+// ---------------------------------------------------------------------------
+
+const KPI_CATEGORY_ORDER = [
+  "Acquisition",
+  "Performance",
+  "Arrears",
+  "NPL",
+  "Recovery",
+  "Profitability",
+] as const
+
+const KPI_BAND_CELL_STYLES: Record<"green" | "amber" | "red", string> = {
+  green: "bg-emerald-500/10 text-emerald-700 border-emerald-500/30 dark:text-emerald-400",
+  amber: "bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-400",
+  red: "bg-red-500/10 text-red-600 border-red-500/30 dark:text-red-400",
+}
+
+function fmtKpiValue(v: number, unit: string): string {
+  if (unit === "count") {
+    if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`
+    if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`
+    return v.toFixed(0)
+  }
+  if (Math.abs(v) >= 100) return v.toFixed(1)
+  return v.toFixed(2)
+}
+
+function ProjectedKPIPanel() {
+  const result = useMacroShockStore((s) => s.result)
+  if (!result) return null
+  const kpiResults = result.kpi_results_json
+  if (!kpiResults || Object.keys(kpiResults).length === 0) return null
+  const horizon = result.horizon_months
+
+  // Group rows by category_group, preserving the category display order
+  const groupedRows: Record<string, Array<[string, any[]]>> = {}
+  for (const [slug, rows] of Object.entries(kpiResults)) {
+    const cat = (rows as any[])[0]?.category_group ?? "Other"
+    groupedRows[cat] = groupedRows[cat] ?? []
+    groupedRows[cat].push([slug, rows as any[]])
+  }
+
+  const firstSlug = Object.keys(kpiResults)[0]
+  const periods: number[] = ((kpiResults[firstSlug] as any[]) ?? []).map((r) => r.t)
+
+  const tally = { green: 0, amber: 0, red: 0 }
+  Object.values(kpiResults).forEach((rows) => {
+    const r = (rows as any[]).find((x) => x.t === horizon) ?? (rows as any[]).slice(-1)[0]
+    if (r?.band) tally[r.band as keyof typeof tally] += 1
+  })
+
+  return (
+    <Card padding="md">
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SectionMarker
+            number="S4"
+            title="Portfolio KPIs — projected at horizon"
+          />
+          <div className="flex items-center gap-1.5 text-[11px]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-700 ring-1 ring-inset ring-emerald-500/30 dark:text-emerald-400 tabular-nums">
+              <strong>{tally.green}</strong><span>green</span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-amber-700 ring-1 ring-inset ring-amber-500/30 dark:text-amber-400 tabular-nums">
+              <strong>{tally.amber}</strong><span>amber</span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-red-600 ring-1 ring-inset ring-red-500/30 dark:text-red-400 tabular-nums">
+              <strong>{tally.red}</strong><span>red</span>
+            </span>
+          </div>
+        </div>
+      </CardHeader>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-border text-xs text-muted-foreground">
+              <th className="py-2 pr-4 text-left font-medium">KPI</th>
+              <th className="py-2 pr-2 text-right font-medium">Baseline</th>
+              {periods.map((t) => (
+                <th key={t} className="py-2 px-2 text-right font-medium">T+{t}M</th>
+              ))}
+              <th className="py-2 pl-2 text-center font-medium">Status @ horizon</th>
+            </tr>
+          </thead>
+          <tbody>
+            {KPI_CATEGORY_ORDER.flatMap((category) => {
+              const rows = groupedRows[category]
+              if (!rows || rows.length === 0) return []
+              return [
+                <tr key={`cat-${category}`} className="bg-muted/30">
+                  <td
+                    colSpan={periods.length + 3}
+                    className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"
+                  >
+                    {category}
+                  </td>
+                </tr>,
+                ...rows.map(([slug, points]) => {
+                  const horizonRow = points.find((p) => p.t === horizon) ?? points[points.length - 1]
+                  const band = (horizonRow?.band ?? "amber") as "green" | "amber" | "red"
+                  const unit = horizonRow?.unit ?? "percent"
+                  const unitSuffix = unit === "percent" ? "%" : ""
+                  const direction = horizonRow?.direction ?? "lower_is_better"
+                  return (
+                    <tr key={slug} className="border-b border-border/40">
+                      <td className="py-1.5 pr-4 max-w-[280px]">
+                        <div className="flex items-center gap-1.5">
+                          <div className="font-medium truncate" title={horizonRow?.name ?? slug}>
+                            {horizonRow?.name ?? slug}
+                          </div>
+                          {horizonRow?.composition_kind === "aggregate_of_micros" && (
+                            <span
+                              className="shrink-0 rounded-full bg-violet-500/10 px-1.5 py-0 text-[9px] font-semibold text-violet-700 dark:text-violet-400 ring-1 ring-inset ring-violet-500/30"
+                              title="Aggregate of per-product KRIs (see retail dashboard for product drill-down)"
+                            >
+                              agg
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground tabular-nums">
+                          band {fmtKpiValue(horizonRow?.min_acceptable ?? 0, unit)}–
+                          {fmtKpiValue(horizonRow?.max_acceptable ?? 0, unit)}{unitSuffix}
+                          {" · "}{direction === "higher_is_better" ? "higher better" : "lower better"}
+                        </div>
+                      </td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums text-muted-foreground">
+                        {fmtKpiValue(horizonRow?.baseline ?? 0, unit)}{unitSuffix}
+                      </td>
+                      {points.map((p) => {
+                        const isBad =
+                          (direction === "higher_is_better" && p.delta_pp < 0) ||
+                          (direction === "lower_is_better" && p.delta_pp > 0)
+                        const tone =
+                          p.delta_pp === 0
+                            ? "text-muted-foreground"
+                            : isBad
+                              ? "text-red-600 dark:text-red-400"
+                              : "text-emerald-600 dark:text-emerald-400"
+                        const sign = p.delta_pp > 0 ? "+" : ""
+                        return (
+                          <td key={p.t} className="px-2 py-1.5 text-right">
+                            <div className="tabular-nums">
+                              {fmtKpiValue(p.v, unit)}
+                              <span className="text-muted-foreground text-[10px] ml-0.5">{unitSuffix}</span>
+                            </div>
+                            <div className={cn("text-[10px] tabular-nums", tone)}>
+                              {sign}{p.delta_pp.toFixed(2)}{unit === "percent" ? "pp" : "%"}
+                            </div>
+                          </td>
+                        )
+                      })}
+                      <td className="py-1.5 pl-2 text-center">
+                        <span
+                          className={cn(
+                            "inline-block rounded border px-2 py-0.5 text-[10px] font-semibold uppercase",
+                            KPI_BAND_CELL_STYLES[band],
+                          )}
+                        >
+                          {band}
+                        </span>
+                      </td>
+                    </tr>
+                  )
+                }),
+              ]
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-3 text-[10px] text-muted-foreground">
+        Cascaded from the macro shock above via <code>macro_kpi_links</code> (75 curated elasticities,
+        see SD2.3 below). Baseline shown is the mid-band of the KPI&apos;s acceptable range;
+        status classifies the projected value at horizon.
+      </p>
+    </Card>
+  )
+}
+
+
+
+// ---------------------------------------------------------------------------
+// SD2.3 — Methodology: Macro to Business KPIs Matrix
+// Collapsible table of all macro_kpi_links rows, mirroring SD2.1 + SD2.2.
+// ---------------------------------------------------------------------------
+
+function KPIElasticityPanel() {
+  const kpiLinks = useMacroShockStore((s) => s.kpiLinks)
+  const [open, setOpen] = useState(false)
+
+  // KPI category order, then KPI name, then macro code — mirrors S5 grouping
+  const catRank: Record<string, number> = Object.fromEntries(
+    KPI_CATEGORY_ORDER.map((c, i) => [c, i])
+  )
+  const sorted = [...kpiLinks].sort((a, b) => {
+    const ra = catRank[a.kpi_category] ?? 99
+    const rb = catRank[b.kpi_category] ?? 99
+    if (ra !== rb) return ra - rb
+    if (a.kpi_name !== b.kpi_name) return a.kpi_name.localeCompare(b.kpi_name)
+    return a.macro_code.localeCompare(b.macro_code)
+  })
+
+  return (
+    <Card padding="md">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between text-left"
+      >
+        <SectionMarker
+          number="SD2.3"
+          title="Methodology — Macro to Business KPIs Matrix (curated vs OLS-fitted)"
+        />
+        {open ? (
+          <ChevronUp className="h-4 w-4 text-muted-foreground" />
+        ) : (
+          <ChevronDown className="h-4 w-4 text-muted-foreground" />
+        )}
+      </button>
+      {open && sorted.length === 0 && (
+        <div className="mt-4 rounded-md border border-dashed border-border bg-muted/30 px-4 py-6 text-center text-xs text-muted-foreground">
+          No macro→KPI elasticities available. Confirm <code>/retail-kpi/elasticities</code> is
+          reachable and the seed migration has populated <code>macro_kpi_links</code>.
+        </div>
+      )}
+      {open && sorted.length > 0 && (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs text-muted-foreground">
+                <th className="py-2 pr-3 text-left font-medium">Macro → KPI</th>
+                <th className="py-2 px-2 text-left font-medium">Category</th>
+                <th className="py-2 px-2 text-right font-medium">Curated</th>
+                <th className="py-2 px-2 text-right font-medium">Fitted</th>
+                <th className="py-2 px-2 text-right font-medium">R²</th>
+                <th className="py-2 px-2 text-right font-medium">n</th>
+                <th className="py-2 px-2 text-right font-medium">Lag (M)</th>
+                <th className="py-2 pl-2 text-left font-medium">Rationale</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((l, i) => (
+                <tr key={`${l.macro_code}-${l.kpi_slug}-${i}`} className="border-b border-border/40">
+                  <td className="py-1.5 pr-3 text-xs">
+                    <span className="font-medium">{l.macro_code}</span>
+                    <span className="mx-1 text-muted-foreground">→</span>
+                    <span title={l.kpi_name}>{l.kpi_slug}</span>
+                  </td>
+                  <td className="px-2 py-1.5 text-[11px] text-muted-foreground">
+                    {l.kpi_category}
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">
+                    {l.elasticity_curated.toFixed(2)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">
+                    {l.elasticity_fitted != null ? l.elasticity_fitted.toFixed(2) : "—"}
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">
+                    {l.fit_r2 != null ? l.fit_r2.toFixed(2) : "—"}
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">
+                    {l.fit_sample_n ?? "—"}
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{l.lag_months}</td>
+                  <td className="py-1.5 pl-2 max-w-md text-[11px] text-muted-foreground">
+                    {l.rationale.split("\n")[0]}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  )
+}
+
 
 function CascadeViewPanel() {
   const [mode, setMode] = useState<"impact" | "flow">("impact")
@@ -1624,7 +2535,13 @@ function CascadeFlowChartBody() {
   const containerRef = useRef<HTMLDivElement>(null)
   const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const [edgePaths, setEdgePaths] = useState<
-    Array<{ d: string; width: number; opacity: number; positive: boolean; edge: FlowEdge }>
+    Array<{
+      d: string
+      width: number
+      opacity: number
+      harmful: boolean  // direction-aware: target pulled in its bad direction
+      edge: FlowEdge
+    }>
   >([])
   const [focusKey, setFocusKey] = useState<string | null>(null)
   const [hoverEdge, setHoverEdge] = useState<FlowEdge | null>(null)
@@ -1640,16 +2557,28 @@ function CascadeFlowChartBody() {
     }
 
     const microCatBySlug = new Map<string, string>()
-    micros.forEach((m) => microCatBySlug.set(m.slug, m.category ?? "cross_cutting"))
+    const microDirBySlug = new Map<string, string | null | undefined>()
+    micros.forEach((m) => {
+      microCatBySlug.set(m.slug, m.category ?? "cross_cutting")
+      microDirBySlug.set(m.slug, m.kri_direction)
+    })
+
+    // Resolve direction for any sankey node (macro or micro).
+    const dirFor = (name: string, isMacro: boolean): "higher_is_better" | "higher_is_worse" =>
+      isMacro
+        ? MACRO_DIRECTION_MAP[name] ?? "higher_is_worse"
+        : normalizeDirection(microDirBySlug.get(name))
 
     // Bucket every node into one of 4 themed columns
     const cols: FlowNode[][] = [[], [], [], []]
     sankey.nodes.forEach((n) => {
+      const isMacro = n.tier !== 3
       const node: FlowNode = {
         key: n.name,
-        name: n.tier === 3 ? MICRO_NAME_MAP[n.name] ?? n.name : MACRO_NAME_MAP[n.name] ?? n.name,
+        name: isMacro ? MACRO_NAME_MAP[n.name] ?? n.name : MICRO_NAME_MAP[n.name] ?? n.name,
         delta_pct: n.delta_pct,
         kri_status: n.kri_status,
+        direction: dirFor(n.name, isMacro),
       }
       if (n.tier === 3) {
         node.group = microCatBySlug.get(n.name) ?? "cross_cutting"
@@ -1669,7 +2598,14 @@ function CascadeFlowChartBody() {
       const src = sankey.nodes[l.source]
       const tgt = sankey.nodes[l.target]
       const driverDelta = src?.delta_pct ?? 0
-      const sign = driverDelta * l.elasticity > 0
+      const contribution = driverDelta * l.elasticity
+      const sign = contribution > 0
+      // Harmfulness is governed by the TARGET's direction — a contribution
+      // pulling the target into its bad direction colours red, regardless of
+      // whether the raw value went up or down.
+      const tgtIsMacro = tgt?.tier !== 3
+      const tgtDirection = dirFor(tgt?.name ?? "", tgtIsMacro)
+      const harmful = isHarmfulMove(contribution, tgtDirection)
       return {
         sourceKey: src.name,
         targetKey: tgt.name,
@@ -1678,6 +2614,7 @@ function CascadeFlowChartBody() {
         lag_months: l.lag_months,
         rationale: l.rationale,
         signPositive: sign,
+        harmful,
       }
     })
     const maxMag = Math.max(0.01, ...flowEdges.map((e) => e.magnitude))
@@ -1717,7 +2654,13 @@ function CascadeFlowChartBody() {
 
     const compute = () => {
       const containerBox = container.getBoundingClientRect()
-      const paths: typeof edgePaths = []
+      const raw: Array<{
+        d: string
+        width: number
+        opacity: number
+        harmful: boolean
+        edge: FlowEdge
+      }> = []
 
       edges.forEach((edge) => {
         const sourceEl = cardRefs.current.get(edge.sourceKey)
@@ -1731,12 +2674,21 @@ function CascadeFlowChartBody() {
         const y2 = tb.top + tb.height / 2 - containerBox.top
         const cx = (x1 + x2) / 2
         const d = `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`
-        const width = 1 + (edge.magnitude / maxMagnitude) * 8
-        const opacity = 0.25 + (edge.magnitude / maxMagnitude) * 0.55
-        paths.push({ d, width, opacity, positive: edge.signPositive, edge })
+        // Subtle stroke: width tops out at ~2.25px (was 9px) and opacity at
+        // ~0.7 (was 0.8). Magnitude still rides width + opacity, but the line
+        // is a flow cue, not a billboard.
+        const width = 0.75 + (edge.magnitude / maxMagnitude) * 1.5
+        const opacity = 0.18 + (edge.magnitude / maxMagnitude) * 0.5
+        raw.push({
+          d,
+          width,
+          opacity,
+          harmful: edge.harmful,
+          edge,
+        })
       })
 
-      setEdgePaths(paths)
+      setEdgePaths(raw)
     }
 
     compute()
@@ -1747,7 +2699,7 @@ function CascadeFlowChartBody() {
       ro.disconnect()
       window.removeEventListener("scroll", compute, true)
     }
-  }, [sankey, edges, maxMagnitude])
+  }, [sankey, edges, maxMagnitude, focusKey])
 
   // ESC key clears focus — hook must be called unconditionally
   useEffect(() => {
@@ -1802,8 +2754,8 @@ function CascadeFlowChartBody() {
       <div className="text-[11px] text-muted-foreground mb-3">
         Curve thickness = contribution at horizon · colour:{" "}
         <span className="text-red-500">red = harmful</span> /{" "}
-        <span className="text-emerald-500">green = favourable</span> · click a card to
-        highlight only its downstream descendants · ESC or click again to reset.
+        <span className="text-emerald-500">green = favourable</span> · hover an edge for elasticity, lag and rationale ·
+        click a card to isolate its downstream · ESC or click again to reset.
       </div>
 
       <div
@@ -1824,16 +2776,17 @@ function CascadeFlowChartBody() {
             const inFocus = isEdgeInFocus(p.edge)
             const eff = focusSet
               ? inFocus
-                ? Math.max(p.opacity, 0.7)
+                ? Math.max(p.opacity, 0.6)
                 : 0.04
-              : p.opacity * 0.55
+              : p.opacity * 0.5
             return (
               <path
                 key={i}
                 d={p.d}
-                stroke={p.positive ? "#ef4444" : "#10b981"}
+                stroke={p.harmful ? "#ef4444" : "#10b981"}
                 strokeWidth={p.width}
                 strokeOpacity={eff}
+                strokeLinecap="round"
                 fill="none"
                 style={{ pointerEvents: "stroke", transition: "stroke-opacity 0.2s" }}
                 onMouseEnter={() => setHoverEdge(p.edge)}
@@ -1853,33 +2806,49 @@ function CascadeFlowChartBody() {
           {visibleCols.map((col) => (
             <div key={`col-${col.idx}`} className="space-y-2">
               {col.idx === 3
-                ? CATEGORY_ORDER.flatMap((cat) => {
-                  const arr = col.nodes.filter((n) => n.group === cat)
-                  if (arr.length === 0) return []
-                  return [
-                    <div key={`subhdr-${cat}`}>
-                      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        {CATEGORY_LABELS[cat] ?? cat}
-                      </div>
-                      <div className="space-y-2">
-                        {arr.map((n) => (
-                          <FlowCard
-                            key={n.key}
-                            node={n}
-                            refSetter={(el) => {
-                              if (el) cardRefs.current.set(n.key, el)
-                              else cardRefs.current.delete(n.key)
-                            }}
-                            onClick={onCardClick}
-                            dimmed={!isInFocus(n.key)}
-                            focused={focusKey === n.key}
-                            tier={3}
-                          />
-                        ))}
-                      </div>
-                    </div>,
-                  ]
-                })
+                ? (() => {
+                  // Render known categories in CATEGORY_ORDER first, then append
+                  // any categories present in data but missing from the order list
+                  // (defensive — keeps the column populated for new verticals).
+                  const knownCats = new Set(CATEGORY_ORDER)
+                  const extraCats = Array.from(
+                    new Set(
+                      col.nodes
+                        .map((n) => n.group ?? "cross_cutting")
+                        .filter((c) => !knownCats.has(c))
+                    )
+                  )
+                  const orderedCats = [...CATEGORY_ORDER, ...extraCats]
+                  return orderedCats.flatMap((cat) => {
+                    const arr = col.nodes.filter(
+                      (n) => (n.group ?? "cross_cutting") === cat
+                    )
+                    if (arr.length === 0) return []
+                    return [
+                      <div key={`subhdr-${cat}`}>
+                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          {CATEGORY_LABELS[cat] ?? cat}
+                        </div>
+                        <div className="space-y-2">
+                          {arr.map((n) => (
+                            <FlowCard
+                              key={n.key}
+                              node={n}
+                              refSetter={(el) => {
+                                if (el) cardRefs.current.set(n.key, el)
+                                else cardRefs.current.delete(n.key)
+                              }}
+                              onClick={onCardClick}
+                              dimmed={!isInFocus(n.key)}
+                              focused={focusKey === n.key}
+                              tier={3}
+                            />
+                          ))}
+                        </div>
+                      </div>,
+                    ]
+                  })
+                })()
                 : col.nodes.map((n) => (
                   <FlowCard
                     key={n.key}
@@ -1950,7 +2919,7 @@ function FlowCard({
   focused: boolean
   tier: number
 }) {
-  const tone = node.delta_pct == null ? "" : deltaTone(node.delta_pct)
+  const tone = node.delta_pct == null ? "" : deltaToneDir(node.delta_pct, node.direction)
   const accent =
     node.kri_status === "red"
       ? "border-l-red-500"
@@ -2238,6 +3207,7 @@ export default function MacroShockPage() {
               <MacroCascadeTable />
               <CascadeViewPanel />
               <MultiPeriodGrid />
+              <ProjectedKPIPanel />
               <NarrativePanel />
             </>
           ) : (
@@ -2252,6 +3222,7 @@ export default function MacroShockPage() {
       <HistoricalTrendPanel />
       <ElasticityPanel />
       <MicroElasticityPanel />
+      <KPIElasticityPanel />
 
       <SaveScenarioModal
         open={saveOpen}

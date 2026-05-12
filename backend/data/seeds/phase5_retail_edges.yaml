@@ -166,10 +166,114 @@ edges:
     literature_ref: BIS WP 1024 (2022)
     business_line: mortgage
 
-  - driver: sa_10y_bond_yield
-    target: retail_capital_consumption
-    curated: 0.08
+  # Phase F: sa_10y_bond_yield → retail_capital_consumption removed —
+  # retail_capital_consumption was retired (duplicate of rorc-shaped KPI).
+  # The equivalent macro→KPI elasticity now lives in macro_kpi_links
+  # (sa_10y_bond_yield → rorc).
+
+  # ── Phase F gap-fill edges: per-product approval rates ──────────────
+  # Rates ↑ tightens DSTI scoring → approval ↓. Unemployment ↑ widens
+  # adverse-selection screen. Different products have different sensitivities:
+  # unsecured is most rate-sensitive (shortest duration, marginal borrower);
+  # mortgage is least (long-duration, secured collateral).
+  - driver: sarb_repo
+    target: mortgage_approval_rate
+    curated: -2.0
+    lag: 1
+    rationale: 100bp hike → mortgage instalments rise, DSTI screen tightens
+    literature_ref: ABSA mortgage policy + BIS WP 1024
+    business_line: mortgage
+  - driver: sa_unemployment
+    target: mortgage_approval_rate
+    curated: -1.0
+    lag: 3
+    rationale: Job-loss within scoring window pushes applicants below cut-off
+    literature_ref: NCR Consumer Credit Q4-24
+    business_line: mortgage
+  - driver: usd_zar
+    target: mortgage_approval_rate
+    curated: -0.2
     lag: 6
-    rationale: Risk-weighted asset pricing tracks long-end yield
-    literature_ref: Basel III RWA framework
-    business_line: composite
+    rationale: FX-led inflation compresses affordability
+    business_line: mortgage
+
+  - driver: sarb_repo
+    target: vehicle_approval_rate
+    curated: -2.5
+    lag: 1
+    rationale: Vehicle instalments highly sensitive to prime; tighter DSTI
+    literature_ref: AVAF origination policy + BIS WP 1024
+    business_line: vehicle
+  - driver: sa_unemployment
+    target: vehicle_approval_rate
+    curated: -1.5
+    lag: 3
+    rationale: Higher decline rate on unemployed segment
+    business_line: vehicle
+  - driver: usd_zar
+    target: vehicle_approval_rate
+    curated: -0.3
+    lag: 6
+    rationale: Imported vehicle inventory cost; lender risk-off on EM-FX stress
+    business_line: vehicle
+
+  - driver: sarb_repo
+    target: unsecured_approval_rate
+    curated: -3.0
+    lag: 1
+    rationale: Shortest-duration product — most rate-sensitive on policy floor
+    literature_ref: NCR + ABSA unsecured book notes
+    business_line: unsecured
+  - driver: sa_unemployment
+    target: unsecured_approval_rate
+    curated: -2.0
+    lag: 3
+    rationale: Unsecured cohort is most labour-sensitive
+    business_line: unsecured
+  - driver: sa_cpi_yoy
+    target: unsecured_approval_rate
+    curated: -0.5
+    lag: 2
+    rationale: Real-income squeeze degrades DSTI for marginal applicants
+    business_line: unsecured
+
+  - driver: sarb_repo
+    target: card_approval_rate
+    curated: -2.5
+    lag: 1
+    rationale: Tighter behavioural cut-off when funding cost rises
+    business_line: card
+  - driver: sa_unemployment
+    target: card_approval_rate
+    curated: -1.5
+    lag: 3
+    rationale: Adverse-selection in card cohort
+    business_line: card
+  - driver: sa_cpi_yoy
+    target: card_approval_rate
+    curated: -0.4
+    lag: 2
+    rationale: Marginal-applicant DSTI deterioration
+    business_line: card
+
+  # ── Phase F gap-fill edges: mortgage payment-to-income (behavioural) ─
+  # PTI rises when payments rise (rate hike) or when income falls (unemp).
+  - driver: sarb_repo
+    target: mortgage_pti
+    curated: 2.0
+    lag: 2
+    rationale: 100bp hike → mortgage payment +6-8% → PTI ratio rises
+    literature_ref: SARB FSR Nov-24 + ABSA mortgage book
+    business_line: mortgage
+  - driver: sa_unemployment
+    target: mortgage_pti
+    curated: 0.5
+    lag: 6
+    rationale: Job-loss compresses denominator (income)
+    business_line: mortgage
+  - driver: sa_cpi_yoy
+    target: mortgage_pti
+    curated: 0.3
+    lag: 4
+    rationale: Nominal incomes lag inflation in the short run
+    business_line: mortgage

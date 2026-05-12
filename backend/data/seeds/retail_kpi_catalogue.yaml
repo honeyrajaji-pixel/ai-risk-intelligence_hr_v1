@@ -1,0 +1,201 @@
+# Retail-banking portfolio KPI catalogue.
+#
+# 15 KPIs across the credit-book journey: Acquisition → Performance →
+# Arrears → NPL → Recovery → Profitability. Each row carries:
+#   * min_acceptable / max_acceptable — the bounds of the acceptable band
+#   * direction — higher_is_better | lower_is_better
+#   * product_applicability — list of product slugs (empty = all products)
+#
+# The seeder maps min/max into kri_thresholds.green_max/amber_max so the
+# alert review queue picks up breaches without further wiring:
+#   lower_is_better  → green_max = min, amber_max = max
+#   higher_is_better → green_max = max, amber_max = min
+#
+# Numbers are the band ABSA used in CR-Cmte papers; revisit as new
+# observation data arrives.
+
+kpis:
+  # ── Acquisition ─────────────────────────────────────────────────────
+  - slug: total_applications
+    name: Total Applications
+    category_group: Acquisition
+    description: Inbound credit applications submitted (count) over the reporting window.
+    unit: count
+    direction: higher_is_better
+    min_acceptable: 180000
+    max_acceptable: 250000
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 10
+    composition_kind: direct_signal
+
+  - slug: approval_rate
+    name: Approval Rate
+    category_group: Acquisition
+    description: Approved / total applications. Risk-weighted credit-policy throughput.
+    unit: percent
+    direction: higher_is_better
+    min_acceptable: 15.0
+    max_acceptable: 32.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 20
+    composition_kind: aggregate_of_micros
+
+  - slug: take_up_rate
+    name: Take Up Rate
+    category_group: Acquisition
+    description: Customers accepting the approved offer / total approved offers.
+    unit: percent
+    direction: higher_is_better
+    min_acceptable: 8.0
+    max_acceptable: 30.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 30
+    composition_kind: direct_signal
+
+  - slug: portfolio_growth_pct
+    name: Portfolio Growth % (Volume)
+    category_group: Performance
+    description: Year-on-year growth in outstanding book volume.
+    unit: percent
+    direction: higher_is_better
+    min_acceptable: 0.5
+    max_acceptable: 8.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 40
+    composition_kind: direct_signal
+
+  # ── Arrears / early-stage delinquency ───────────────────────────────
+  - slug: first_payment_default_3m
+    name: First Payment Default (3M)
+    category_group: Arrears
+    description: Loans where the first scheduled payment was missed and remains unpaid 3M after disbursement.
+    unit: percent
+    direction: lower_is_better
+    min_acceptable: 0.1
+    max_acceptable: 3.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 50
+    composition_kind: aggregate_of_micros
+
+  - slug: arrears_30dpd_6m
+    name: 30 DPD @ 6M
+    category_group: Arrears
+    description: Share of book 30+ days past due, measured at 6 months on book.
+    unit: percent
+    direction: lower_is_better
+    min_acceptable: 2.0
+    max_acceptable: 12.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 60
+    composition_kind: aggregate_of_micros
+
+  - slug: arrears_60dpd_6m
+    name: 60 DPD @ 6M
+    category_group: Arrears
+    description: Share of book 60+ days past due, measured at 6 months on book.
+    unit: percent
+    direction: lower_is_better
+    min_acceptable: 1.0
+    max_acceptable: 9.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 70
+    composition_kind: aggregate_of_micros
+
+  - slug: arrears_90dpd_6m
+    name: 90 DPD @ 6M
+    category_group: Arrears
+    description: Share of book 90+ days past due, measured at 6 months on book.
+    unit: percent
+    direction: lower_is_better
+    min_acceptable: 0.25
+    max_acceptable: 5.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 80
+    composition_kind: aggregate_of_micros
+
+  # ── NPL / loss ──────────────────────────────────────────────────────
+  - slug: npl_ratio_90dpd_12m
+    name: NPL Ratio (90DPD @ 12M)
+    category_group: NPL
+    description: Non-performing loans (90+ DPD measured at 12 months on book) / total exposure.
+    unit: percent
+    direction: lower_is_better
+    min_acceptable: 0.3
+    max_acceptable: 7.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 90
+    composition_kind: aggregate_of_micros
+
+  - slug: loan_loss_ratio
+    name: Loan Loss Ratio (LLR)
+    category_group: NPL
+    description: Net write-offs / average outstanding book over the reporting window.
+    unit: percent
+    direction: lower_is_better
+    min_acceptable: 0.1
+    max_acceptable: 5.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 100
+    composition_kind: aggregate_of_micros
+
+  # ── Recovery ────────────────────────────────────────────────────────
+  - slug: cure_pct_portfolio
+    name: Cure % Portfolio
+    category_group: Recovery
+    description: Non-performing accounts moving back to up-to-date (cures to UTD) within the cycle.
+    unit: percent
+    direction: higher_is_better
+    min_acceptable: 5.0
+    max_acceptable: 35.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 110
+    composition_kind: aggregate_of_micros
+
+  - slug: debt_counselling_inflows_pct
+    name: Debt Counselling Inflows (% of Portfolio)
+    category_group: Recovery
+    description: Accounts entering NCR debt-review process as a share of the total portfolio.
+    unit: percent
+    direction: lower_is_better
+    min_acceptable: 2.0
+    max_acceptable: 15.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 120
+    composition_kind: direct_signal
+
+  # ── Profitability / capital ─────────────────────────────────────────
+  - slug: ecl_coverage
+    name: ECL Coverage
+    category_group: Profitability
+    description: IFRS-9 expected credit loss provision / total exposure. Higher coverage with a healthy book signals over-reserving; lower coverage means the book is performing.
+    unit: percent
+    direction: lower_is_better
+    min_acceptable: 5.0
+    max_acceptable: 9.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 130
+    composition_kind: aggregate_of_micros
+
+  - slug: cost_to_income
+    name: Cost-to-Income Ratio
+    category_group: Profitability
+    description: Operating expenses / operating income for the retail book.
+    unit: percent
+    direction: lower_is_better
+    min_acceptable: 25.0
+    max_acceptable: 45.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 140
+    composition_kind: direct_signal
+
+  - slug: rorc
+    name: Return on Risk Capital (RoRC)
+    category_group: Profitability
+    description: Net profit / risk-weighted capital allocated to the retail book.
+    unit: percent
+    direction: higher_is_better
+    min_acceptable: 12.0
+    max_acceptable: 22.0
+    product_applicability: [vehicle, home_loan, credit_card, personal_loan]
+    display_order: 150
+    composition_kind: aggregate_of_micros

@@ -1,0 +1,517 @@
+# Curated elasticities from the 5 retail-banking T1 macros to each of
+# the 15 portfolio KPIs.
+#
+# `elasticity_curated` is the change in the KPI (in its own units —
+# percentage POINTS for percent-unit KPIs, percent CHANGE for count
+# KPIs) per 1 percentage-point change in the macro driver (or per 10%
+# change for index-unit macros). Sign follows the economic relationship.
+# `lag_months` is the realistic transmission delay.
+#
+# Rule of thumb on sign:
+#   SARB Repo ↑       → applications/approvals ↓, arrears/NPL/LLR ↑
+#   SA Unemployment ↑ → applications ↓, arrears/NPL/LLR ↑, cures ↓
+#   USD/ZAR ↑         → CPI passes through, OPEX modest ↑, RoRC modest ↓
+#   GPR Index ↑       → second-order via FX + risk-off; modest effect
+#   SA CPI ↑          → arrears modest ↑, real demand ↓
+#
+# Numbers are starting priors; the fitter will refine `elasticity_fitted`
+# once history is loaded.
+
+links:
+  # ── Acquisition ─────────────────────────────────────────────────────
+  - macro: sarb_repo
+    kpi: total_applications
+    elasticity: -8.0
+    lag_months: 1
+    rationale: |
+      Demand-side response. A 100bp repo hike reduces consumer-credit
+      application volumes ~8% within 1-2 months as monthly instalment
+      affordability tightens. SARB FSR cycles confirm.
+    literature_ref: SARB FSR Nov-24 §3.2; NCR Consumer Credit Q4-24
+
+  - macro: sa_unemployment
+    kpi: total_applications
+    elasticity: -5.0
+    lag_months: 3
+    rationale: Labour-market deterioration cools household credit demand with a quarter lag.
+    literature_ref: StatsSA QLFS + NCR consumer-credit trend
+
+  - macro: usd_zar
+    kpi: total_applications
+    elasticity: -1.5
+    lag_months: 6
+    rationale: Imported-inflation squeeze on disposable income; second-order on application volume.
+    literature_ref: StatsSA CPI components
+
+  - macro: gpr_index
+    kpi: total_applications
+    elasticity: -0.5
+    lag_months: 3
+    rationale: Risk-off episodes briefly cool durable-goods financing.
+    literature_ref: Caldara-Iacoviello GPR panel
+
+  - macro: sa_cpi_yoy
+    kpi: total_applications
+    elasticity: -3.0
+    lag_months: 2
+    rationale: Inflation erodes real disposable income; reduces application volume.
+    literature_ref: NCR + StatsSA P0141
+
+  - macro: sarb_repo
+    kpi: approval_rate
+    elasticity: -2.5
+    lag_months: 1
+    rationale: |
+      Higher rates worsen DSTI scoring; affordability declines push
+      ~2.5pp of marginal applicants into decline.
+    literature_ref: BIS WP 1024 (2022); ABSA credit-policy notes
+
+  - macro: sa_unemployment
+    kpi: approval_rate
+    elasticity: -1.5
+    lag_months: 3
+    rationale: Adverse-selection tightens credit policy on rising unemployment.
+    literature_ref: NCR Consumer Credit Q4-24
+
+  - macro: usd_zar
+    kpi: approval_rate
+    elasticity: -0.3
+    lag_months: 6
+    rationale: Modest indirect — via CPI-led affordability degradation.
+    literature_ref: SARB MPC notes Nov-24
+
+  - macro: gpr_index
+    kpi: approval_rate
+    elasticity: -0.2
+    lag_months: 2
+    rationale: Modest tightening during EM risk-off windows.
+
+  - macro: sa_cpi_yoy
+    kpi: approval_rate
+    elasticity: -0.8
+    lag_months: 2
+    rationale: Real-disposable-income compression worsens affordability ratios.
+
+  - macro: sarb_repo
+    kpi: take_up_rate
+    elasticity: -3.0
+    lag_months: 1
+    rationale: |
+      Customers shop for offers but accept fewer when rates rise — take-up
+      drops ~3pp per 100bp hike.
+    literature_ref: NCR origination data + ABSA front-book notes
+
+  - macro: sa_unemployment
+    kpi: take_up_rate
+    elasticity: -1.0
+    lag_months: 3
+    rationale: Job-insecurity dampens commitment to large monthly outflows.
+
+  - macro: usd_zar
+    kpi: take_up_rate
+    elasticity: -0.3
+    lag_months: 6
+    rationale: Indirect via real-income compression.
+
+  - macro: gpr_index
+    kpi: take_up_rate
+    elasticity: -0.2
+    lag_months: 2
+    rationale: Mild risk-aversion effect during EM stress.
+
+  - macro: sa_cpi_yoy
+    kpi: take_up_rate
+    elasticity: -0.6
+    lag_months: 2
+    rationale: Customers defer take-up when real-income is squeezed.
+
+  - macro: sarb_repo
+    kpi: portfolio_growth_pct
+    elasticity: -1.5
+    lag_months: 3
+    rationale: |
+      Higher rates depress origination volume — net book growth follows
+      with one quarter lag once run-off out-paces new advances.
+    literature_ref: BIS credit-cycle research
+
+  - macro: sa_unemployment
+    kpi: portfolio_growth_pct
+    elasticity: -0.8
+    lag_months: 6
+    rationale: Tighter labour market suppresses demand-driven growth.
+
+  - macro: usd_zar
+    kpi: portfolio_growth_pct
+    elasticity: -0.2
+    lag_months: 6
+    rationale: Imported-inflation channel; modest second-order.
+
+  - macro: gpr_index
+    kpi: portfolio_growth_pct
+    elasticity: -0.1
+    lag_months: 6
+    rationale: Risk-off curbs investment-credit appetite.
+
+  - macro: sa_cpi_yoy
+    kpi: portfolio_growth_pct
+    elasticity: -0.5
+    lag_months: 4
+    rationale: Real-terms book contracts when CPI runs hot vs nominal book size.
+
+  # ── Arrears / DPD ────────────────────────────────────────────────────
+  - macro: sarb_repo
+    kpi: first_payment_default_3m
+    elasticity: 0.12
+    lag_months: 2
+    rationale: Higher service cost on freshly originated loans bites within 2 months.
+    literature_ref: NCR origination cohort data
+
+  - macro: sa_unemployment
+    kpi: first_payment_default_3m
+    elasticity: 0.15
+    lag_months: 1
+    rationale: Job-loss within 30-60 days of disbursement; thinnest part of cohort.
+
+  - macro: usd_zar
+    kpi: first_payment_default_3m
+    elasticity: 0.03
+    lag_months: 4
+    rationale: Indirect inflation channel; weak.
+
+  - macro: gpr_index
+    kpi: first_payment_default_3m
+    elasticity: 0.02
+    lag_months: 3
+    rationale: Marginal.
+
+  - macro: sa_cpi_yoy
+    kpi: first_payment_default_3m
+    elasticity: 0.06
+    lag_months: 2
+    rationale: Real-income squeeze on freshly originated cohort.
+
+  - macro: sarb_repo
+    kpi: arrears_30dpd_6m
+    elasticity: 0.35
+    lag_months: 3
+    rationale: Front-end arrears most sensitive to rate cycle.
+    literature_ref: BIS WP 1024 (2022)
+
+  - macro: sa_unemployment
+    kpi: arrears_30dpd_6m
+    elasticity: 0.55
+    lag_months: 3
+    rationale: Strongest unemployment-to-early-arrears channel.
+    literature_ref: NCR Consumer Credit Q4-24
+
+  - macro: usd_zar
+    kpi: arrears_30dpd_6m
+    elasticity: 0.08
+    lag_months: 6
+    rationale: Imported-inflation transmission.
+
+  - macro: gpr_index
+    kpi: arrears_30dpd_6m
+    elasticity: 0.04
+    lag_months: 3
+    rationale: Indirect via FX.
+
+  - macro: sa_cpi_yoy
+    kpi: arrears_30dpd_6m
+    elasticity: 0.18
+    lag_months: 2
+    rationale: Direct real-income squeeze on minimum payment.
+
+  - macro: sarb_repo
+    kpi: arrears_60dpd_6m
+    elasticity: 0.28
+    lag_months: 4
+    rationale: Roll-rate from 30DPD; slightly damped vs front-end.
+
+  - macro: sa_unemployment
+    kpi: arrears_60dpd_6m
+    elasticity: 0.42
+    lag_months: 4
+    rationale: Continued labour-market drag on rolling cohorts.
+
+  - macro: usd_zar
+    kpi: arrears_60dpd_6m
+    elasticity: 0.06
+    lag_months: 6
+    rationale: Imported-inflation roll-through.
+
+  - macro: gpr_index
+    kpi: arrears_60dpd_6m
+    elasticity: 0.03
+    lag_months: 4
+    rationale: Indirect.
+
+  - macro: sa_cpi_yoy
+    kpi: arrears_60dpd_6m
+    elasticity: 0.14
+    lag_months: 3
+    rationale: Real-income compression sustained roll-through.
+
+  - macro: sarb_repo
+    kpi: arrears_90dpd_6m
+    elasticity: 0.22
+    lag_months: 5
+    rationale: Final pre-NPL bucket; lagged transmission.
+
+  - macro: sa_unemployment
+    kpi: arrears_90dpd_6m
+    elasticity: 0.35
+    lag_months: 5
+    rationale: Hardest-hit cohort by sustained unemployment.
+
+  - macro: usd_zar
+    kpi: arrears_90dpd_6m
+    elasticity: 0.05
+    lag_months: 6
+    rationale: Inflation channel.
+
+  - macro: gpr_index
+    kpi: arrears_90dpd_6m
+    elasticity: 0.02
+    lag_months: 5
+    rationale: Weak.
+
+  - macro: sa_cpi_yoy
+    kpi: arrears_90dpd_6m
+    elasticity: 0.10
+    lag_months: 4
+    rationale: Inflation-driven affordability erosion.
+
+  # ── NPL / loss ──────────────────────────────────────────────────────
+  - macro: sarb_repo
+    kpi: npl_ratio_90dpd_12m
+    elasticity: 0.30
+    lag_months: 6
+    rationale: |
+      Headline NPL elasticity to repo. 100bp hike → ~30bp uplift in NPL
+      over the following 6 months across the consumer-credit book.
+    literature_ref: SARB FSR Nov-24 §3.2; BIS WP 1024
+
+  - macro: sa_unemployment
+    kpi: npl_ratio_90dpd_12m
+    elasticity: 0.55
+    lag_months: 6
+    rationale: Dominant driver — strongest macro-to-NPL elasticity in SA retail credit.
+    literature_ref: NCR Consumer Credit Q4-24
+
+  - macro: usd_zar
+    kpi: npl_ratio_90dpd_12m
+    elasticity: 0.08
+    lag_months: 9
+    rationale: FX → CPI → affordability → NPL chain. Modest but real.
+    literature_ref: SARB FX-passthrough WP/16/02
+
+  - macro: gpr_index
+    kpi: npl_ratio_90dpd_12m
+    elasticity: 0.04
+    lag_months: 6
+    rationale: Indirect via FX channel.
+
+  - macro: sa_cpi_yoy
+    kpi: npl_ratio_90dpd_12m
+    elasticity: 0.15
+    lag_months: 4
+    rationale: Real-income compression direct effect.
+
+  - macro: sarb_repo
+    kpi: loan_loss_ratio
+    elasticity: 0.20
+    lag_months: 9
+    rationale: NPL → loss with a write-off cycle lag.
+    literature_ref: IFRS 9 / ABSA AR2024
+
+  - macro: sa_unemployment
+    kpi: loan_loss_ratio
+    elasticity: 0.40
+    lag_months: 9
+    rationale: Drives both NPL inflow and lower cure rate → higher net write-offs.
+
+  - macro: usd_zar
+    kpi: loan_loss_ratio
+    elasticity: 0.06
+    lag_months: 12
+    rationale: Long-lag inflation channel.
+
+  - macro: gpr_index
+    kpi: loan_loss_ratio
+    elasticity: 0.03
+    lag_months: 9
+    rationale: Weak.
+
+  - macro: sa_cpi_yoy
+    kpi: loan_loss_ratio
+    elasticity: 0.10
+    lag_months: 6
+    rationale: Affordability-driven loss uplift.
+
+  # ── Recovery ────────────────────────────────────────────────────────
+  - macro: sarb_repo
+    kpi: cure_pct_portfolio
+    elasticity: -2.5
+    lag_months: 3
+    rationale: |
+      Higher rates make catch-up harder for distressed accounts; cures
+      decline by ~2.5pp per 100bp hike.
+    literature_ref: NCR cure-roll data
+
+  - macro: sa_unemployment
+    kpi: cure_pct_portfolio
+    elasticity: -4.0
+    lag_months: 3
+    rationale: Strongest cure-rate suppressor — unemployed customers can't cure.
+
+  - macro: usd_zar
+    kpi: cure_pct_portfolio
+    elasticity: -0.5
+    lag_months: 6
+    rationale: Inflation-led affordability erosion.
+
+  - macro: gpr_index
+    kpi: cure_pct_portfolio
+    elasticity: -0.3
+    lag_months: 3
+    rationale: Marginal.
+
+  - macro: sa_cpi_yoy
+    kpi: cure_pct_portfolio
+    elasticity: -1.2
+    lag_months: 3
+    rationale: Real-income squeeze reduces cure capacity.
+
+  - macro: sarb_repo
+    kpi: debt_counselling_inflows_pct
+    elasticity: 0.15
+    lag_months: 3
+    rationale: Higher rates push marginal customers into NCR debt review.
+    literature_ref: NCR debt-counselling registry
+
+  - macro: sa_unemployment
+    kpi: debt_counselling_inflows_pct
+    elasticity: 0.25
+    lag_months: 4
+    rationale: Job-loss drives accounts into debt review.
+
+  - macro: usd_zar
+    kpi: debt_counselling_inflows_pct
+    elasticity: 0.05
+    lag_months: 6
+    rationale: Indirect via CPI.
+
+  - macro: gpr_index
+    kpi: debt_counselling_inflows_pct
+    elasticity: 0.02
+    lag_months: 4
+    rationale: Marginal.
+
+  - macro: sa_cpi_yoy
+    kpi: debt_counselling_inflows_pct
+    elasticity: 0.08
+    lag_months: 3
+    rationale: Inflation-led affordability stress.
+
+  # ── Profitability / capital ─────────────────────────────────────────
+  - macro: sarb_repo
+    kpi: ecl_coverage
+    elasticity: 0.18
+    lag_months: 3
+    rationale: |
+      IFRS-9 forward-looking provisioning lifts on macro deterioration;
+      ECL coverage rises ~18bp per 100bp repo hike.
+    literature_ref: IFRS 9 / SARB FSR Nov-24
+
+  - macro: sa_unemployment
+    kpi: ecl_coverage
+    elasticity: 0.25
+    lag_months: 4
+    rationale: Most material macroeconomic input to IFRS-9 PD scenarios.
+
+  - macro: usd_zar
+    kpi: ecl_coverage
+    elasticity: 0.05
+    lag_months: 6
+    rationale: Imported-inflation passthrough to expected loss assumptions.
+
+  - macro: gpr_index
+    kpi: ecl_coverage
+    elasticity: 0.03
+    lag_months: 4
+    rationale: Indirect via FX + sentiment.
+
+  - macro: sa_cpi_yoy
+    kpi: ecl_coverage
+    elasticity: 0.10
+    lag_months: 3
+    rationale: Direct input to forward-looking adjustment.
+
+  - macro: sarb_repo
+    kpi: cost_to_income
+    elasticity: -0.20
+    lag_months: 2
+    rationale: |
+      NIM-positive net effect — higher rates lift net interest income
+      faster than expense base; cost-to-income falls.
+    literature_ref: ABSA AR2024 NIM disclosure
+
+  - macro: sa_unemployment
+    kpi: cost_to_income
+    elasticity: 0.10
+    lag_months: 6
+    rationale: Lower book growth + higher collection costs both push ratio up.
+
+  - macro: usd_zar
+    kpi: cost_to_income
+    elasticity: 0.04
+    lag_months: 6
+    rationale: USD-priced tech/SaaS costs widen expense base.
+    literature_ref: ABSA AR2024 IT-spend note
+
+  - macro: gpr_index
+    kpi: cost_to_income
+    elasticity: 0.02
+    lag_months: 6
+    rationale: Marginal.
+
+  - macro: sa_cpi_yoy
+    kpi: cost_to_income
+    elasticity: 0.06
+    lag_months: 6
+    rationale: Wage + rent inflation pressures cost base.
+
+  - macro: sarb_repo
+    kpi: rorc
+    elasticity: 0.30
+    lag_months: 2
+    rationale: |
+      Positive NIM-driven RoRC uplift dominates the asset-quality drag
+      at moderate magnitudes; reverses at extreme repo shocks once
+      arrears feed through.
+    literature_ref: ABSA AR2024
+
+  - macro: sa_unemployment
+    kpi: rorc
+    elasticity: -0.80
+    lag_months: 6
+    rationale: Dominant negative — drives LLR up and book growth down.
+
+  - macro: usd_zar
+    kpi: rorc
+    elasticity: -0.20
+    lag_months: 6
+    rationale: Net negative via cost base + indirect ECL.
+
+  - macro: gpr_index
+    kpi: rorc
+    elasticity: -0.10
+    lag_months: 6
+    rationale: Risk-off cost of funding.
+
+  - macro: sa_cpi_yoy
+    kpi: rorc
+    elasticity: -0.30
+    lag_months: 4
+    rationale: Real-terms compression on margin.

@@ -381,8 +381,23 @@ def run_shock(
             )
         micro_results[m.slug] = rows
 
+    # ----- 5b. Cascade macro → portfolio KPI (retail catalogue) -----
+    # Independent of the micro cascade — KPIs are portfolio-level metrics
+    # with their own elasticities in macro_kpi_links. Only meaningful for
+    # retail_banking today; other domains get an empty kpi_results blob.
+    kpi_results = _compute_kpi_cascade(
+        db=db,
+        domain_slug=domain_slug,
+        macro_delta=macro_delta,
+        macro_var=macro_var,
+        periods=periods,
+        damping_per_period=damping_per_period,
+    )
+
     # ----- 6. Build headline summary at horizon -----
     summary = _build_summary(micro_results, horizon_months)
+    if kpi_results:
+        summary["kpi_breach_count"] = _kpi_breach_count(kpi_results, horizon_months)
 
     return {
         "horizon_months": horizon_months,
@@ -390,9 +405,171 @@ def run_shock(
         "shocks": shocks,
         "macro_results": macro_results,
         "micro_results": micro_results,
+        "kpi_results": kpi_results,
         "summary": summary,
         "elasticity_snapshot": snapshot,
     }
+
+
+# ---------------------------------------------------------------------------
+# Portfolio-KPI cascade — parallel pass through macro_kpi_links
+# ---------------------------------------------------------------------------
+
+def _compute_kpi_cascade(
+    *,
+    db: Session,
+    domain_slug: str,
+    macro_delta: dict[Any, dict[int, float]],
+    macro_var: dict[Any, dict[int, float]],
+    periods: list[int],
+    damping_per_period: float,
+) -> dict[str, list[dict[str, Any]]]:
+    """Walk macro_kpi_links to produce projected KPI values per horizon.
+
+    For each KPI:
+      • For each macro with an elasticity to this KPI:
+          delta_kpi(t) += elasticity × macro_delta(t - lag) × damping
+      • Convert delta to a projected value using the KPI's mid-band baseline.
+      • Classify against the KPI's min_acceptable / max_acceptable band.
+
+    KPIs are persisted only for retail_banking today — insurance has its own
+    micro catalogue and doesn't define a parallel KPI set.
+    """
+    from app.models.retail_kpi import MacroKPILink, RetailKPI
+
+    # Only retail_banking has a KPI catalogue
+    if domain_slug != "retail_banking":
+        return {}
+
+    kpis = db.execute(select(RetailKPI).order_by(RetailKPI.display_order)).scalars().all()
+    if not kpis:
+        return {}
+
+    links = db.execute(select(MacroKPILink)).scalars().all()
+    if not links:
+        return {}
+
+    # Initialise delta + variance grids
+    kpi_delta: dict[str, dict[int, float]] = {
+        k.slug: {t: 0.0 for t in periods} for k in kpis
+    }
+    kpi_var: dict[str, dict[int, float]] = {
+        k.slug: {t: 0.0 for t in periods} for k in kpis
+    }
+
+    # Apply each macro→KPI elasticity over the horizon
+    for t in periods:
+        for link in links:
+            macro_id = link.macro_id
+            if macro_id not in macro_delta:
+                continue
+            effective = _effective_elasticity(
+                link.elasticity_curated,
+                link.elasticity_fitted,
+                link.blend_weight_curated,
+            )
+            se = _elasticity_uncertainty(
+                link.elasticity_fitted, link.fit_r2, link.fit_sample_n
+            )
+            lag = link.lag_months or 0
+            src_t = max(0, t - lag)
+            if src_t not in macro_delta[macro_id]:
+                avail = [p for p in periods if p <= src_t]
+                if not avail:
+                    continue
+                src_t = max(avail)
+            damp = damping_per_period ** max(0, (t - src_t) // 3)
+            driver_d = macro_delta[macro_id][src_t]
+            driver_v = macro_var[macro_id][src_t]
+            kpi_delta[link.kpi_slug][t] += driver_d * effective * damp
+            kpi_var[link.kpi_slug][t] += (
+                (driver_d * damp) ** 2 * (se ** 2)
+                + (effective * damp) ** 2 * driver_v
+            )
+
+    # Build per-KPI projection rows
+    out: dict[str, list[dict[str, Any]]] = {}
+    for kpi in kpis:
+        baseline = (kpi.min_acceptable + kpi.max_acceptable) / 2.0
+        rows: list[dict[str, Any]] = []
+        for t in periods:
+            d = kpi_delta[kpi.slug][t]
+            sd = kpi_var[kpi.slug][t] ** 0.5
+            d_lo = d - sd
+            d_hi = d + sd
+            # All KPIs use additive-pp semantics (their unit is percent or
+            # count; the elasticities are authored as units-of-KPI per unit-
+            # of-macro). For non-percent KPIs (e.g. total_applications which
+            # is a count), treat the delta as a % change instead.
+            if kpi.unit == "percent":
+                v = baseline + d
+                v_lo = baseline + d_lo
+                v_hi = baseline + d_hi
+            else:
+                v = baseline * (1.0 + d / 100.0)
+                v_lo = baseline * (1.0 + d_lo / 100.0)
+                v_hi = baseline * (1.0 + d_hi / 100.0)
+            band = _classify_band(v, kpi.min_acceptable, kpi.max_acceptable, kpi.direction)
+            rows.append({
+                "t": t,
+                "v": round(v, 4),
+                "v_lo": round(v_lo, 4),
+                "v_hi": round(v_hi, 4),
+                "delta_pp": round(d, 3),
+                "delta_lo": round(d_lo, 3),
+                "delta_hi": round(d_hi, 3),
+                "baseline": round(baseline, 4),
+                "min_acceptable": kpi.min_acceptable,
+                "max_acceptable": kpi.max_acceptable,
+                "direction": kpi.direction,
+                "unit": kpi.unit,
+                "band": band,
+                "category_group": kpi.category_group,
+                "name": kpi.name,
+                "composition_kind": getattr(kpi, "composition_kind", "direct_signal"),
+            })
+        out[kpi.slug] = rows
+    return out
+
+
+def _classify_band(
+    value: float,
+    min_acceptable: float,
+    max_acceptable: float,
+    direction: str,
+) -> str:
+    """Return green/amber/red against a KPI's acceptable band.
+
+    Mirrors kri_eval's logic but uses min_acceptable/max_acceptable
+    directly (the rubric mapping into green_max/amber_max happens at seed
+    time; here we use the raw catalogue values for clarity).
+    """
+    if direction == "higher_is_better":
+        if value >= max_acceptable:
+            return "green"
+        if value >= min_acceptable:
+            return "amber"
+        return "red"
+    # lower_is_better (default)
+    if value <= min_acceptable:
+        return "green"
+    if value <= max_acceptable:
+        return "amber"
+    return "red"
+
+
+def _kpi_breach_count(
+    kpi_results: dict[str, list[dict[str, Any]]],
+    horizon_months: int,
+) -> dict[str, int]:
+    """Tally KPI bands at horizon for the CRO summary card."""
+    tally = {"green": 0, "amber": 0, "red": 0}
+    for slug, rows in kpi_results.items():
+        row = next((r for r in rows if r["t"] == horizon_months), rows[-1] if rows else None)
+        if row is None:
+            continue
+        tally[row["band"]] = tally.get(row["band"], 0) + 1
+    return tally
 
 
 # ---------------------------------------------------------------------------
@@ -472,7 +649,10 @@ def _build_summary(
     SCR @ horizon, total micros breaching."""
     headlines: dict[str, Any] = {}
     breach_count = defaultdict(int)
-    by_category: dict[str, dict[str, int]] = defaultdict(lambda: {"green": 0, "amber": 0, "red": 0})
+    # Inner dict is `defaultdict(int)` so unexpected kri_status values
+    # (notably "unknown" for retail micros that haven't had KRI thresholds
+    # seeded yet) don't blow up the increment with a KeyError.
+    by_category: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
 
     for slug, rows in micro_results.items():
         # find row at horizon (or latest available)

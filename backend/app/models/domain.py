@@ -32,5 +32,10 @@ class DomainMicroVariable(Base, TimestampMixin):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     category: Mapped[str | None] = mapped_column(String(64), nullable=True)
     is_seed: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Phase F — slug of the retail KPI this micro composes (FK-by-string to
+    # retail_kpis.slug). NULL = standalone / behavioural KRI with no parent.
+    composes_kpi_slug: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=True
+    )
 
     domain = relationship("Domain", back_populates="variables")

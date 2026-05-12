@@ -155,6 +155,7 @@ class ShockRunOut(BaseModel):
     shocks_json: dict
     macro_results_json: dict
     micro_results_json: dict
+    kpi_results_json: dict | None = None
     summary_json: dict
     narrative: str | None = None
     source_type: str | None = None
@@ -489,6 +490,139 @@ async def list_insurance_micros(
     return out
 
 
+class MicroSeriesOut(BaseModel):
+    """One micro-variable history point with the anchor metadata.
+
+    The macro x micro overlay in SD1 needs both the synthetic micro
+    series and a pointer to which macro anchor it rides, so the analyst
+    can read the dual-line chart without leaving the panel.
+    """
+    date: str
+    value: float
+    anchor_code: str
+    anchor_value: float
+
+
+@insurance_router.get(
+    "/micro-variables/{slug}/series",
+    response_model=list[MicroSeriesOut],
+)
+async def get_micro_series(
+    slug: str,
+    vertical: str | None = Query(None),
+    years: int = Query(10, ge=1, le=20),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return the synthetic-anchored history for a micro variable.
+
+    The series is generated on demand from the persisted anchor macro's
+    `macro_series_points` rows. Result is deterministic (seed=42) so
+    repeated calls yield the same noise pattern.
+
+    Works for both insurance and retail_banking — pass `?vertical=` to
+    pick the domain. The micro slug must appear in
+    `synthetic_anchored._TARGET_TO_ANCHOR`.
+    """
+    from datetime import date, timedelta
+    from app.services.macro.adapters.base import SeriesPoint
+    from app.services.macro.adapters.synthetic_anchored import (
+        SyntheticAnchoredAdapter,
+        _TARGET_TO_ANCHOR,
+    )
+
+    domain_slug = vertical or "insurance"
+    domain = (
+        await db.execute(select(Domain).where(Domain.slug == domain_slug))
+    ).scalar_one_or_none()
+    if domain is None:
+        raise HTTPException(404, f"Domain not found: {domain_slug}")
+
+    micro = (
+        await db.execute(
+            select(DomainMicroVariable).where(
+                DomainMicroVariable.domain_id == domain.id,
+                DomainMicroVariable.slug == slug,
+            )
+        )
+    ).scalar_one_or_none()
+    if micro is None:
+        raise HTTPException(404, f"Micro variable not found: {slug}")
+
+    meta = _TARGET_TO_ANCHOR.get(slug)
+    if meta is None:
+        raise HTTPException(
+            404,
+            f"No synthetic anchor mapping for micro '{slug}'. "
+            f"Add an entry to synthetic_anchored._TARGET_TO_ANCHOR.",
+        )
+    anchor_code = meta["anchor"]
+
+    anchor_var = (
+        await db.execute(
+            select(MacroVariable).where(MacroVariable.code == anchor_code)
+        )
+    ).scalar_one_or_none()
+    if anchor_var is None:
+        # The anchor macro isn't a persisted variable (e.g. NCR-only proxy
+        # used by some retail micros). Return empty rather than 500 — the
+        # frontend just hides the micro overlay for these.
+        return []
+
+    end = date.today()
+    start = end - timedelta(days=365 * years)
+
+    rows = (
+        await db.execute(
+            select(MacroSeriesPoint.observed_at, MacroSeriesPoint.value)
+            .where(
+                MacroSeriesPoint.variable_id == anchor_var.id,
+                MacroSeriesPoint.observed_at >= start,
+            )
+            .order_by(MacroSeriesPoint.observed_at)
+        )
+    ).all()
+    if not rows:
+        return []
+
+    # Decimate to one point per (year, month) so daily-cadence anchors
+    # (usd_zar, jse_allshare) collapse to ~120 points instead of 2500 —
+    # keeps the SD1 chart responsive and the two lines on a shared x-grid.
+    by_month: dict[tuple[int, int], tuple] = {}
+    for r in rows:
+        by_month[(r.observed_at.year, r.observed_at.month)] = (
+            r.observed_at,
+            float(r.value),
+        )
+    anchor_points = [
+        SeriesPoint(
+            observed_at=obs,
+            value=val,
+            source_type="db",
+            source_doc="",
+            source_url="",
+        )
+        for (obs, val) in sorted(by_month.values(), key=lambda x: x[0])
+    ]
+
+    async def _provider(code: str, _s, _e):  # noqa: ARG001
+        return anchor_points if code == anchor_code else []
+
+    adapter = SyntheticAnchoredAdapter(anchor_provider=_provider, seed=42)
+    synth = await adapter.fetch(slug, start, end)
+
+    # Index synth points by date to pair them with the anchor's raw value
+    anchor_by_date = {p.observed_at: p.value for p in anchor_points}
+    return [
+        MicroSeriesOut(
+            date=p.observed_at.isoformat(),
+            value=p.value,
+            anchor_code=anchor_code,
+            anchor_value=anchor_by_date.get(p.observed_at, 0.0),
+        )
+        for p in synth
+    ]
+
+
 # ---------------------------------------------------------------------------
 # /shock endpoints
 # ---------------------------------------------------------------------------
@@ -588,6 +722,7 @@ async def run_shock_endpoint(
         shocks_json=shocks_dict,
         macro_results_json=result["macro_results"],
         micro_results_json=result["micro_results"],
+        kpi_results_json=result.get("kpi_results") or None,
         summary_json=result["summary"],
         narrative=json.dumps(narrative_dict) if narrative_dict else None,
         elasticity_snapshot_json=result.get("elasticity_snapshot"),
@@ -606,6 +741,7 @@ async def run_shock_endpoint(
         shocks_json=run.shocks_json,
         macro_results_json=run.macro_results_json,
         micro_results_json=run.micro_results_json,
+        kpi_results_json=run.kpi_results_json,
         summary_json=run.summary_json,
         narrative=run.narrative,
         source_type=run.source_type,
@@ -725,6 +861,7 @@ async def compare_shock_runs(
             horizon_months=r.horizon_months, shocks_json=r.shocks_json,
             macro_results_json=r.macro_results_json,
             micro_results_json=r.micro_results_json,
+            kpi_results_json=r.kpi_results_json,
             summary_json=r.summary_json, narrative=r.narrative,
             source_type=r.source_type, source_snapshot_json=r.source_snapshot_json,
         )
@@ -773,16 +910,14 @@ async def get_run_sankey(run_id: UUID, db: AsyncSession = Depends(get_db)):
     macro_links_rows = (await db.execute(select(MacroLink))).scalars().all()
     micro_links_rows = (await db.execute(select(MacroMicroLink))).scalars().all()
 
-    # Domain micros
-    domain = (await db.execute(
-        select(Domain).where(Domain.slug == "insurance")
-    )).scalar_one_or_none()
-    micros = (
-        (await db.execute(
-            select(DomainMicroVariable).where(DomainMicroVariable.domain_id == domain.id)
-        )).scalars().all()
-        if domain else []
-    )
+    # Domain micros — load whichever domain(s) actually appear in this
+    # run's micro_results_json. Pre-Phase-F we hardcoded `insurance`, which
+    # silently broke retail shock-traces (the retail slugs were never added
+    # to the node index and the trace endpoint 500'd with "target not found").
+    result_slugs = list((run.micro_results_json or {}).keys())
+    micros = (await db.execute(
+        select(DomainMicroVariable).where(DomainMicroVariable.slug.in_(result_slugs))
+    )).scalars().all() if result_slugs else []
     micro_by_id = {m.id: m for m in micros}
     micro_by_slug = {m.slug: m for m in micros}
 
@@ -890,31 +1025,12 @@ async def get_run_sankey(run_id: UUID, db: AsyncSession = Depends(get_db)):
             rationale=ml.rationale,
         ))
 
-    # Composite-derivation edges (constituent micro → composite micro).
-    # Composite KRIs are computed post-cascade from their constituents, so
-    # they have no direct macro→micro link. We surface the dependency here
-    # so click-to-focus correctly highlights them as downstream of the
-    # macros that drive their constituents.
-    from app.services.macro.simulator import COMPOSITE_RULES
-    for composite_slug, parts in COMPOSITE_RULES.items():
-        if composite_slug not in node_index:
-            continue
-        composite_d = _micro_horizon_delta(composite_slug)
-        for part_slug, weight in parts:
-            if part_slug not in node_index:
-                continue
-            part_d = _micro_horizon_delta(part_slug)
-            magnitude = abs(part_d * weight)
-            if magnitude < 0.01:
-                continue
-            links.append(SankeyLink(
-                source=node_index[part_slug],
-                target=node_index[composite_slug],
-                value=round(magnitude, 3),
-                elasticity=round(weight, 3),
-                lag_months=0,
-                rationale=f"Derivation rule: {composite_slug} weighted by {weight} from {part_slug}",
-            ))
+    # Phase F: composite-derivation edges from the (now retired)
+    # COMPOSITE_RULES dict have been removed — the 3 retail composites
+    # were duplicates of KPIs (loan_loss_ratio, ecl_coverage, rorc) and
+    # are no longer in the micro catalogue. Per-product KRIs that compose
+    # into a KPI are surfaced via the KPI catalogue's `constituent_kris`
+    # field (see /api/v1/retail-kpi/catalogue), not via sankey edges.
 
     return SankeyOut(nodes=nodes, links=links)
 
@@ -996,6 +1112,7 @@ async def narrate_existing_run(run_id: UUID, db: AsyncSession = Depends(get_db))
         horizon_months=run.horizon_months, shocks_json=run.shocks_json,
         macro_results_json=run.macro_results_json,
         micro_results_json=run.micro_results_json,
+        kpi_results_json=run.kpi_results_json,
         summary_json=run.summary_json, narrative=run.narrative,
         source_type=run.source_type, source_snapshot_json=run.source_snapshot_json,
     )
@@ -1016,6 +1133,7 @@ async def get_shock_run(run_id: UUID, db: AsyncSession = Depends(get_db)):
         shocks_json=row.shocks_json,
         macro_results_json=row.macro_results_json,
         micro_results_json=row.micro_results_json,
+        kpi_results_json=row.kpi_results_json,
         summary_json=row.summary_json,
         narrative=row.narrative,
         source_type=row.source_type,

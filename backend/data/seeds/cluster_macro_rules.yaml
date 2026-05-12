@@ -86,6 +86,47 @@ rules:
         magnitude: weak
         rationale: Risk-off + imported-inflation transmission to consumer book.
         literature_ref: SARB MPC notes Nov-24
+      gpr_index:
+        direction: up
+        magnitude: weak
+        rationale: |
+          SA credit-stress clusters frequently coincide with EM risk-off
+          episodes; GPR rises ~5-10% during these windows.
+        literature_ref: Caldara-Iacoviello GPR cross-country panel + SARB FSR
+
+  fraud:
+    retail_banking:
+      sarb_repo:
+        direction: up
+        magnitude: weak
+        rationale: |
+          Indirect channel — sustained fraud loss compresses bank ROE and
+          may marginally tighten retail credit supply via internal pricing
+          policy, but the policy-rate response is muted at second order.
+        literature_ref: SARB FSR Nov-24 (operational-risk transmission note)
+      sa_house_price_index:
+        direction: neutral
+        magnitude: null
+        rationale: No direct house-price channel from retail fraud incidence.
+      sa_unemployment:
+        direction: neutral
+        magnitude: null
+        rationale: Fraud is largely orthogonal to labour-market state at the cluster horizon.
+      usd_zar:
+        direction: up
+        magnitude: weak
+        rationale: |
+          Cross-border-fraud headlines + AML failures attract sanctions
+          and FATF risk-watch pressure that modestly pressures ZAR.
+        literature_ref: FATF Mutual Evaluation Report SA 2021
+      gpr_index:
+        direction: up
+        magnitude: weak
+        rationale: |
+          Organised / state-linked fraud and APP-scam mules increasingly tied
+          to geopolitical actor activity (sanctioned regions); modestly lifts
+          GPR.
+        literature_ref: Caldara-Iacoviello (2018); SAPS organised-crime trends
 
 # ─────────────────────────────────────────────────────────────────────
 # LLM fallback (applied to any cluster whose category is not above).
