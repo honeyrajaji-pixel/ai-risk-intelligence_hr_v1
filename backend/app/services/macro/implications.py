@@ -435,3 +435,361 @@ def _neutral_entry(rationale: str) -> dict[str, Any]:
 
 def _neutral_stub(reason: str, vertical: str = "insurance") -> dict[str, dict[str, Any]]:
     return {code: _neutral_entry(reason) for code in _driver_codes_for(vertical)}
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 — Quantitative enrichment (structural + analog + blend + confidence)
+# ---------------------------------------------------------------------------
+
+
+def _classify_confidence(
+    structural_pct: float | None,
+    analog_proj,
+    cluster: dict,
+) -> dict[str, Any]:
+    """Score 0-100 + green/amber/red chip + reasoning.
+
+    Inputs:
+      structural_pct  : the structural layer's projection (or None if unavailable)
+      analog_proj     : the AnalogProjection (carries n_analogs_strong, agreement)
+      cluster         : the cluster dict (carries fit_scores, rubric_breakdown)
+
+    Logic:
+      base = 50
+      +20 if analog agreement = 'agree' (with 2+ strong analogs)
+      -10 if analog agreement = 'split'
+      -10 if analog n_strong < 2
+      +10 if structural and analog have same sign
+      -15 if structural and analog have OPPOSITE sign (layers disagree)
+      +10 if cluster has high-fit members (median fit ≥ 0.5)
+      -10 if cluster is mostly weak-fit (median fit < 0.25)
+      -10 if cluster has < 3 rubric components
+      clamped to [0, 100]; mapped to chip color.
+    """
+    score = 50
+    notes: list[str] = []
+
+    # Analog agreement
+    n_strong = getattr(analog_proj, "n_analogs_strong", 0)
+    agreement = getattr(analog_proj, "agreement", "weak")
+    if agreement == "agree" and n_strong >= 2:
+        score += 20
+        notes.append(f"{n_strong} strong analogs agree on direction")
+    elif agreement == "split":
+        score -= 10
+        notes.append("strong analogs disagree on direction")
+    if n_strong < 2:
+        score -= 10
+        notes.append(f"only {n_strong} strong analog match(es)")
+
+    # Layer agreement
+    analog_pct = getattr(analog_proj, "projected_pct", 0.0)
+    if structural_pct is not None and abs(structural_pct) > 0.5 and abs(analog_pct) > 0.5:
+        if (structural_pct > 0) == (analog_pct > 0):
+            score += 10
+            notes.append("structural and analog layers agree on direction")
+        else:
+            score -= 15
+            notes.append("structural and analog layers DISAGREE on direction")
+
+    # Cluster cohesion
+    fit_scores = cluster.get("fit_scores") or {}
+    fit_vals = list(fit_scores.values())
+    if fit_vals:
+        median_fit = sorted(fit_vals)[len(fit_vals) // 2]
+        if median_fit >= 0.5:
+            score += 10
+            notes.append(f"cluster is cohesive (median fit {median_fit:.2f})")
+        elif median_fit < 0.25:
+            score -= 10
+            notes.append(f"cluster is loose (median fit {median_fit:.2f})")
+
+    # Rubric coverage
+    rubric = cluster.get("rubric_breakdown") or {}
+    rubric_factors = [k for k in rubric.keys() if k != "_summary"]
+    if len(rubric_factors) < 3:
+        score -= 10
+        notes.append(f"only {len(rubric_factors)} rubric factor(s) available")
+
+    score = max(0, min(100, score))
+    if score >= 70:
+        chip = "green"
+    elif score >= 40:
+        chip = "amber"
+    else:
+        chip = "red"
+    return {"score": score, "chip": chip, "reasoning": notes}
+
+
+def _blend(
+    structural_pct: float | None,
+    analog_pct: float,
+    alpha: float = 0.5,
+) -> float:
+    """Blend structural (1-alpha weight is analog, alpha weight is structural).
+
+    When structural is unavailable, fall back to pure analog.
+    """
+    if structural_pct is None:
+        return analog_pct
+    return alpha * structural_pct + (1.0 - alpha) * analog_pct
+
+
+# Direction conventions used to translate a "rising / falling" projection
+# into harm/benefit language for the narrative prompt. Mirrors the FE
+# MACRO_DIRECTION_MAP so the LLM gets the same semantics the panel renders.
+_MACRO_DIRECTION_MAP: dict[str, str] = {
+    "gpr_index": "higher_is_worse",
+    "brent_crude": "higher_is_worse",
+    "usd_zar": "higher_is_worse",
+    "global_reins_index": "higher_is_worse",
+    "sarb_repo": "higher_is_worse",
+    "sa_unemployment": "higher_is_worse",
+    "sa_cpi_yoy": "higher_is_worse",
+    "sa_10y_bond_yield": "higher_is_worse",
+    "sa_fuel_pump_price": "higher_is_worse",
+    "sa_house_price_index": "higher_is_better",
+    "jse_allshare": "higher_is_better",
+    "jse_insurance": "higher_is_better",
+}
+
+
+def _llm_narrative(
+    cluster: dict,
+    driver_code: str,
+    direction: str,
+    blended_pct: float,
+    is_absolute_pp: bool,
+    top_structural,
+    top_analogs: list,
+    structural_pct: float | None = None,
+    analog_pct: float | None = None,
+) -> str:
+    """Generate a 1-2 sentence plain-English narrative for one driver.
+
+    The prompt is engineered to:
+      1. Surface the harm/benefit framing (rising unemployment is bad,
+         falling house prices is bad) rather than always treating
+         "going up" as the negative case.
+      2. Make the LLM acknowledge when structural and analog layers
+         disagree (different signs) rather than confabulating a story
+         that fits the blended number.
+      3. Make the LLM hedge when only analog evidence exists (no
+         structural layer fired), since a single historic match is
+         not a causal mechanism.
+
+    Falls back to an empty string on any LLM failure — callers should
+    treat the field as optional. Cost: ~$0.0003 per driver call.
+    """
+    try:
+        from app.agents.llm import call_llm_complex
+    except Exception:
+        return ""
+
+    unit = "pp" if is_absolute_pp else "%"
+    top_struct_lines = "\n".join(
+        f"      - {c.label}: {c.contribution:+.3f}"
+        for c in (top_structural or [])[:3]
+    )
+    top_analog_lines = "\n".join(
+        f"      - {a.name} (sim {a.similarity:.2f}, observed {a.observed_pct:+.1f}{unit})"
+        for a in (top_analogs or [])[:3]
+    )
+
+    # Build evidence-quality flags so the prompt can demand appropriate
+    # hedging when the two layers disagree or when one is missing.
+    has_structural = structural_pct is not None and abs(structural_pct) >= 0.01
+    has_analog = analog_pct is not None and abs(analog_pct) >= 0.01
+    layers_disagree = (
+        has_structural
+        and has_analog
+        and structural_pct is not None
+        and analog_pct is not None
+        and (structural_pct > 0) != (analog_pct > 0)
+    )
+    only_analog = has_analog and not has_structural
+
+    evidence_note = ""
+    if layers_disagree:
+        evidence_note = (
+            "\nIMPORTANT — Structural and analog evidence DISAGREE on direction "
+            f"(structural {structural_pct:+.2f}{unit} vs analog {analog_pct:+.2f}{unit}). "
+            "Acknowledge this tension in the narrative. Do NOT pick one side "
+            "and invent a causal story for it — explain that the blend reflects "
+            "competing forces and the projection is low-confidence.\n"
+        )
+    elif only_analog:
+        evidence_note = (
+            "\nIMPORTANT — Only the analog (historic-event) layer fired; there is "
+            "NO structural reasoning supporting this projection. The number is an "
+            "empirical echo of one or two past episodes, not a first-principles "
+            "forecast. Phrase the narrative as 'historically, this kind of cluster "
+            "saw X, but causation is not modelled here' — do not confabulate a "
+            "textbook causal explanation that contradicts what the cluster is about.\n"
+        )
+
+    # Harm/benefit framing — translates "up/down" into "rises/falls"
+    # plus whether that move is favourable or harmful for the book.
+    # Phase D: the harm/benefit label is for the financial institution's
+    # balance sheet ("the book"), NOT for the macro environment or
+    # consumers. A rising house price is favourable for a bank's
+    # mortgage collateral even if it worsens consumer affordability.
+    # The prompt now teaches the LLM this distinction explicitly so it
+    # doesn't write self-contradictory narratives like "rising house
+    # prices is favourable for the book amidst an affordability crisis".
+    dir_conv = _MACRO_DIRECTION_MAP.get(driver_code, "higher_is_worse")
+    move_verb = "rises" if blended_pct > 0 else "falls"
+    is_harmful = (
+        (dir_conv == "higher_is_worse" and blended_pct > 0)
+        or (dir_conv == "higher_is_better" and blended_pct < 0)
+    )
+    harm_label = "harmful for the bank's book" if is_harmful else "favourable for the bank's book"
+    direction_hint = (
+        f"For this driver, the bank's book convention is "
+        f"higher = {'worse' if dir_conv == 'higher_is_worse' else 'better'}. "
+        f"A {blended_pct:+.2f}{unit} move means the level {move_verb}, which is {harm_label}."
+    )
+
+    # Cluster context block — gives the LLM enough about WHY this
+    # cluster exists so the narrative can reference the actual driving
+    # forces rather than the generic direction convention. Without
+    # this, the LLM tended to repeat the cluster title verbatim and
+    # bolt on a textbook causal claim.
+    cluster_theme = cluster.get("theme_title") or cluster.get("title", "")
+    cluster_desc = (cluster.get("description") or "").strip()
+    cluster_entities = ", ".join((cluster.get("entities") or [])[:6]) or "(none)"
+    cluster_regions = ", ".join((cluster.get("regions") or cluster.get("all_regions") or [])[:4]) or "(none)"
+    cluster_block = (
+        f"Cluster theme: {cluster_theme}\n"
+        f"Cluster category: {cluster.get('category','unknown')}\n"
+        f"Cluster description: {cluster_desc[:400] or '(none)'}\n"
+        f"Cluster entities: {cluster_entities}\n"
+        f"Cluster regions: {cluster_regions}\n"
+    )
+
+    prompt = (
+        "You write a one-line narrative for a CRO dashboard explaining why\n"
+        f"the macro driver \"{driver_code}\" is projected to move {blended_pct:+.2f}{unit} "
+        f"over the next 3 months for the cluster below.\n\n"
+        f"{cluster_block}\n"
+        f"Direction convention: {direction_hint}\n"
+        f"Top structural contributors:\n{top_struct_lines or '      (none — structural layer did not fire)'}\n"
+        f"Top historic analogs:\n{top_analog_lines or '      (none)'}\n"
+        f"{evidence_note}\n"
+        "Hard rules:\n"
+        "  1. Do NOT invent numbers, sources, or events not in the inputs.\n"
+        "  2. Do NOT propose a causal mechanism that contradicts the\n"
+        "     structural contributors. If the structural layer is silent,\n"
+        "     hedge with 'historically' / 'analog suggests' framing.\n"
+        "  3. The harm/benefit framing is for the BANK's BOOK, not for\n"
+        "     society or consumers. Rising house prices can be favourable\n"
+        "     for a mortgage book even if they reflect an affordability\n"
+        "     crisis — phrase carefully so the narrative is not\n"
+        "     self-contradictory. If the move is favourable-for-book but\n"
+        "     the cluster's theme is a societal/consumer downside, name\n"
+        "     that tension instead of glossing over it.\n"
+        "  4. Reference SPECIFIC drivers from the cluster description or\n"
+        "     entities — not generic 'market conditions' filler. The point\n"
+        "     of the narrative is to connect the projection to THIS\n"
+        "     cluster, not to write a textbook sentence.\n"
+        "  5. 1–2 sentences, plain prose, no markdown, no bullets, no\n"
+        "     hedging boilerplate like 'this could potentially indicate'.\n\n"
+        "Return a JSON object with one field: \"narrative\"."
+    )
+    try:
+        parsed = call_llm_complex(prompt)
+        if isinstance(parsed, dict) and "narrative" in parsed:
+            text = str(parsed["narrative"]).strip()
+            if 20 <= len(text) <= 500:
+                return text
+    except Exception:
+        pass
+    return ""
+
+
+def enrich_implications_with_quant_layers(
+    implications: dict[str, dict[str, Any]],
+    cluster: dict,
+    *,
+    alpha: float = 0.5,
+    include_narrative: bool = True,
+) -> dict[str, dict[str, Any]]:
+    """In-place augment the legacy `implications` dict with structural,
+    analog, blend, and confidence breakdowns. The legacy direction /
+    magnitude / rationale fields are preserved for back-compat.
+
+    Returns the same dict for chaining.
+    """
+    # Local imports keep startup time down for callers that never use
+    # quant enrichment (e.g. unit tests).
+    from app.services.macro.prism_structural import score_driver as struct_score
+    from app.services.macro.prism_analogs import score_driver as analog_score
+
+    for code, entry in implications.items():
+        if not isinstance(entry, dict):
+            continue
+        try:
+            sp = struct_score(code, cluster)
+            ap = analog_score(code, cluster)
+        except Exception as exc:
+            logger.warning(
+                "prism_quant_enrich_failed",
+                driver=code, error=str(exc),
+            )
+            continue
+
+        structural_pct = sp.projected_pct if sp is not None else None
+        analog_pct = ap.projected_pct
+        blended_pct = _blend(structural_pct, analog_pct, alpha)
+        is_abs_pp = bool(sp.is_absolute_pp) if sp is not None else False
+
+        # Derive direction from the BLENDED number so the legacy
+        # `direction` stays consistent with the quantified breakdown.
+        # Phase C — lowered the override threshold from 0.5 to 0.05 so
+        # the arrow always matches the projected value. The old gate
+        # meant a -0.13pp unemployment projection would still render
+        # with an "up" arrow (carrying over the LLM-stage direction),
+        # which read as a UI bug. With evidence in either layer, we
+        # trust the quant sign even for small absolute moves; truly
+        # neutral projections (~0) fall back to the legacy field.
+        has_evidence = (
+            (sp is not None and len(sp.contributions) >= 2)
+            or ap.n_analogs_strong >= 1
+            or abs(analog_pct) >= 0.1
+        )
+        if has_evidence and abs(blended_pct) >= 0.05:
+            blended_direction = "up" if blended_pct > 0 else "down"
+            entry["direction"] = blended_direction
+            # Map blended magnitude to the legacy label so older
+            # consumers still see a sensible string.
+            mag = abs(blended_pct)
+            entry["magnitude"] = (
+                "weak" if mag < 1.0 else "moderate" if mag < 5.0 else "strong"
+            )
+
+        # Attach new fields
+        entry["projected_pct"] = round(blended_pct, 2)
+        entry["is_absolute_pp"] = is_abs_pp
+        entry["blend"] = {
+            "alpha_structural": alpha,
+            "structural_pct": round(structural_pct, 2) if structural_pct is not None else None,
+            "analog_pct": round(analog_pct, 2),
+            "blended_pct": round(blended_pct, 2),
+        }
+        entry["structural"] = sp.to_dict() if sp is not None else None
+        entry["analog"] = ap.to_dict()
+        entry["confidence"] = _classify_confidence(structural_pct, ap, cluster)
+        if include_narrative:
+            entry["narrative"] = _llm_narrative(
+                cluster=cluster,
+                driver_code=code,
+                direction=entry.get("direction", "neutral"),
+                blended_pct=blended_pct,
+                is_absolute_pp=is_abs_pp,
+                top_structural=sp.contributions if sp is not None else [],
+                top_analogs=ap.analogs,
+                structural_pct=structural_pct,
+                analog_pct=analog_pct,
+            )
+
+    return implications

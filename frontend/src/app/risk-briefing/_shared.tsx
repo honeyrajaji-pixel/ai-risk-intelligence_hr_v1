@@ -174,8 +174,37 @@ function domainBadgeForCategory(category: string): { label: string; tone: string
   return { label: "BOTH", tone: "bg-muted text-muted-foreground border-border" };
 }
 
+/** One factor of the 6-component severity rubric, aggregated across a
+ *  cluster's member risks. `top_contributors` are the risk_ids that
+ *  drove the score highest for this factor. */
+export interface ClusterRubricFactor {
+  avg: number;
+  n: number;
+  top_contributors: string[];
+  source_mix?: Record<string, number>;
+}
+
+export interface ClusterRubricBreakdown {
+  category?: ClusterRubricFactor;
+  entities?: ClusterRubricFactor;
+  sentiment?: ClusterRubricFactor;
+  source?: ClusterRubricFactor;
+  geo?: ClusterRubricFactor;
+  time?: ClusterRubricFactor;
+  _summary?: {
+    freshness_adj_avg: number;
+    final_score_avg: number;
+    n_with_breakdown: number;
+    n_total: number;
+  };
+}
+
 export interface Cluster {
   title: string;
+  // Phase 1.1 — LLM-generated theme + description. Older briefs may not
+  // have these; UI prefers theme_title over title when present.
+  theme_title?: string;
+  description?: string;
   category: string;
   risk_count: number;
   max_severity: number;
@@ -188,6 +217,12 @@ export interface Cluster {
   first_seen?: string;
   latest?: string;
   macro_implications?: MacroImplications;
+  // Phase 1.2 — per-factor severity rubric aggregated across cluster.
+  rubric_breakdown?: ClusterRubricBreakdown;
+  // Phase 1.4 — per-member fit score (Jaccard with cluster centroid).
+  // Keyed by risk_id (string). 1.0 = entities are entirely a subset
+  // of the cluster; lower = peripheral.
+  fit_scores?: Record<string, number>;
 }
 
 export function ClusterCard({
@@ -238,9 +273,17 @@ export function ClusterCard({
         </div>
 
         <div className="flex-1 min-w-0 space-y-2">
+          {/* Phase 1.1 — Prefer the LLM-generated theme_title over the
+              truncated top-risk-title hack. Falls back gracefully when
+              the brief was generated before this feature shipped. */}
           <h4 className="text-sm font-semibold text-foreground leading-snug tracking-tight">
-            {cluster.title}
+            {cluster.theme_title || cluster.title}
           </h4>
+          {cluster.description && (
+            <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+              {cluster.description}
+            </p>
+          )}
 
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Badge variant="default" weight="soft" size="xs">
@@ -312,6 +355,17 @@ export function ClusterCard({
 
       {expanded && (
         <div className="border-t border-border px-4 pb-4 pt-3 space-y-3">
+          {/* Phase 1.2 — Severity rubric breakdown. Surfaces WHY the
+              cluster scored what it did, by factor, with the top
+              contributing risks per factor. Skipped when no member
+              risk has a rubric breakdown persisted. */}
+          {cluster.rubric_breakdown && (
+            <ClusterRubricSection
+              breakdown={cluster.rubric_breakdown}
+              fitScores={cluster.fit_scores}
+            />
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             {cluster.entities.length > 0 && (
               <div>
@@ -384,6 +438,129 @@ export function ClusterCard({
               implications={cluster.macro_implications}
               clusterSnapshot={cluster as unknown as Record<string, unknown>}
             />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Cluster rubric breakdown (Phase 1.2) ────────────────────────────
+
+const _RUBRIC_FACTOR_LABELS: Record<string, string> = {
+  category: "Category",
+  entities: "Entities",
+  sentiment: "Sentiment",
+  source: "Source",
+  geo: "Geography",
+  time: "Recency",
+};
+
+const _RUBRIC_FACTOR_ORDER: Array<keyof ClusterRubricBreakdown> = [
+  "category",
+  "entities",
+  "sentiment",
+  "source",
+  "geo",
+  "time",
+];
+
+function _scoreColor(score: number): string {
+  if (score >= 8) return "text-red-600 dark:text-red-400";
+  if (score >= 6) return "text-orange-600 dark:text-orange-400";
+  if (score >= 4) return "text-amber-600 dark:text-amber-400";
+  return "text-emerald-600 dark:text-emerald-400";
+}
+
+function _scoreBarColor(score: number): string {
+  if (score >= 8) return "bg-red-500";
+  if (score >= 6) return "bg-orange-500";
+  if (score >= 4) return "bg-amber-500";
+  return "bg-emerald-500";
+}
+
+function _fitLabel(fit: number): { label: string; tone: string } {
+  if (fit >= 0.5) return { label: "strong fit", tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 ring-emerald-500/30" };
+  if (fit >= 0.25) return { label: "moderate fit", tone: "bg-amber-500/15 text-amber-700 dark:text-amber-400 ring-amber-500/30" };
+  return { label: "weak fit", tone: "bg-muted text-muted-foreground ring-border" };
+}
+
+function ClusterRubricSection({
+  breakdown,
+  fitScores,
+}: {
+  breakdown: ClusterRubricBreakdown;
+  fitScores?: Record<string, number>;
+}) {
+  const factors = _RUBRIC_FACTOR_ORDER
+    .map((k) => ({ key: k, factor: breakdown[k] }))
+    .filter((x): x is { key: keyof ClusterRubricBreakdown; factor: ClusterRubricFactor } => !!x.factor);
+
+  if (factors.length === 0) return null;
+
+  const summary = breakdown._summary;
+  const fitValues = fitScores ? Object.values(fitScores) : [];
+  const strongFitCount = fitValues.filter((f) => f >= 0.5).length;
+  const moderateFitCount = fitValues.filter((f) => f >= 0.25 && f < 0.5).length;
+  const weakFitCount = fitValues.filter((f) => f < 0.25).length;
+
+  return (
+    <div className="rounded-md border border-border/60 bg-muted/30 px-3 py-2.5">
+      <div className="mb-2 flex items-center justify-between">
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Why this severity
+        </p>
+        {summary && (
+          <span className="text-[10px] text-muted-foreground tabular-nums">
+            {summary.n_with_breakdown}/{summary.n_total} risks scored
+          </span>
+        )}
+      </div>
+
+      {/* Per-factor mini-bars */}
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-3">
+        {factors.map(({ key, factor }) => (
+          <div key={String(key)} className="flex items-center gap-1.5">
+            <span className="w-14 shrink-0 text-[10px] text-muted-foreground">
+              {_RUBRIC_FACTOR_LABELS[String(key)] ?? String(key)}
+            </span>
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+              <div
+                className={cn("h-1.5 rounded-full", _scoreBarColor(factor.avg))}
+                style={{ width: `${Math.min(factor.avg * 10, 100)}%` }}
+              />
+            </div>
+            <span className={cn("w-6 text-right text-[10px] font-semibold tabular-nums", _scoreColor(factor.avg))}>
+              {factor.avg.toFixed(1)}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {/* Phase 1.4 fit-score summary — shown only when fit_scores are
+          populated. Gives a quick read of how cohesive the cluster is:
+          mostly strong-fit members = tight cluster; lots of weak-fit =
+          loose cluster pulling in peripheral signals. */}
+      {fitValues.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+          <span className="font-medium text-foreground/70">Member fit:</span>
+          {strongFitCount > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              {strongFitCount} strong
+            </span>
+          )}
+          {moderateFitCount > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              {moderateFitCount} moderate
+            </span>
+          )}
+          {weakFitCount > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/40" />
+              {weakFitCount} weak
+            </span>
           )}
         </div>
       )}

@@ -1,0 +1,295 @@
+# Entity normalisation map for the risk clustering pipeline.
+#
+# Each entry maps a canonical entity name to a list of aliases. At cluster
+# time, every entity name in `risk.entities_json` is normalised by looking
+# up its lowercase form against the alias index — so "Russian Federation",
+# "Kremlin", and "Moscow government" all collapse to canonical "Russia"
+# and cluster together instead of fragmenting across three pseudo-clusters.
+#
+# Conventions:
+#   - canonical: the display form (Title Case, no abbreviations preferred)
+#   - aliases: every variant the upstream extractor might emit (including
+#     acronyms, alternate spellings, "X government" / "X regulator" forms)
+#   - aliases are matched case-insensitively after stripping punctuation
+#   - canonical itself is also a valid alias (so SARB → SARB still works)
+#
+# Add to this list when you see entities splitting clusters that should
+# have been one. Seeded with the entries most likely to appear in SA /
+# global risk feeds today.
+
+aliases:
+
+  # ── Sovereigns / regions ──────────────────────────────────────────
+  - canonical: United States
+    aliases: [US, USA, U.S., U.S.A., America, United States of America,
+              Washington, White House, US government, American government]
+  - canonical: United Kingdom
+    aliases: [UK, U.K., Britain, Great Britain, England, GB,
+              British government, Downing Street, Westminster]
+  - canonical: European Union
+    aliases: [EU, European Commission, Brussels, Eurozone, Euro area, EZ, EA]
+  - canonical: Russia
+    aliases: [Russian Federation, Kremlin, Moscow, Moscow government,
+              Russian government, RUS, RF]
+  - canonical: China
+    aliases: [People's Republic of China, PRC, Beijing, Beijing government,
+              Chinese government, CCP, Chinese Communist Party,
+              Mainland China, CN]
+  - canonical: India
+    aliases: [Republic of India, IND, New Delhi, Indian government]
+  - canonical: South Africa
+    aliases: [SA, RSA, Republic of South Africa, Pretoria,
+              South African government]
+  - canonical: Germany
+    aliases: [Federal Republic of Germany, Deutschland, Berlin,
+              German government, DE]
+  - canonical: France
+    aliases: [French Republic, Paris, French government, FR]
+  - canonical: Japan
+    aliases: [Tokyo, Japanese government, JP, JPN]
+  - canonical: Brazil
+    aliases: [Federative Republic of Brazil, Brasilia, BRA, Brazilian government]
+  - canonical: Turkey
+    aliases: [Türkiye, Ankara, Turkish government, TR]
+  - canonical: Saudi Arabia
+    aliases: [KSA, Kingdom of Saudi Arabia, Riyadh, Saudi government]
+  - canonical: United Arab Emirates
+    aliases: [UAE, Emirates, Abu Dhabi, Dubai, Emirati government]
+  - canonical: Iran
+    aliases: [Islamic Republic of Iran, Tehran, Iranian government]
+  - canonical: Israel
+    aliases: [State of Israel, IL, Israeli government, Jerusalem]
+  - canonical: North Korea
+    aliases: [DPRK, Democratic People's Republic of Korea, Pyongyang,
+              North Korean government]
+  - canonical: South Korea
+    aliases: [ROK, Republic of Korea, Seoul, South Korean government]
+  - canonical: Australia
+    aliases: [Commonwealth of Australia, Canberra, Australian government, AUS]
+  - canonical: Canada
+    aliases: [Ottawa, Canadian government, CA, CAN]
+  - canonical: Mexico
+    aliases: [United Mexican States, Mexico City, Mexican government, MX]
+  - canonical: Argentina
+    aliases: [Buenos Aires, Argentine government, AR]
+  - canonical: Nigeria
+    aliases: [Federal Republic of Nigeria, Abuja, Nigerian government, NG]
+  - canonical: Egypt
+    aliases: [Arab Republic of Egypt, Cairo, Egyptian government, EG]
+  - canonical: Kenya
+    aliases: [Republic of Kenya, Nairobi, Kenyan government, KE]
+  - canonical: Ukraine
+    aliases: [Kyiv, Kiev, Ukrainian government, UA, UKR]
+  - canonical: Italy
+    aliases: [Italian Republic, Rome, Italian government, IT]
+  - canonical: Spain
+    aliases: [Kingdom of Spain, Madrid, Spanish government, ES]
+  - canonical: Netherlands
+    aliases: [Holland, Amsterdam, Dutch government, NL]
+  - canonical: Switzerland
+    aliases: [Swiss Confederation, Bern, Zurich, Swiss government, CH]
+  - canonical: Singapore
+    aliases: [Republic of Singapore, SG, Singaporean government]
+  - canonical: Hong Kong
+    aliases: [HK, HKSAR, Hong Kong SAR]
+  - canonical: Taiwan
+    aliases: [Republic of China, Taipei, Taiwanese government, TW]
+
+  # ── Central banks ─────────────────────────────────────────────────
+  - canonical: SARB
+    aliases: [South African Reserve Bank, SA Reserve Bank, SA central bank,
+              South Africa central bank, Reserve Bank of South Africa]
+  - canonical: Federal Reserve
+    aliases: [Fed, US Fed, Federal Reserve System, FOMC,
+              Federal Open Market Committee, US central bank]
+  - canonical: ECB
+    aliases: [European Central Bank, Frankfurt central bank,
+              Euro central bank, ECB Governing Council]
+  - canonical: Bank of England
+    aliases: [BOE, BoE, UK central bank, Threadneedle Street, MPC]
+  - canonical: Bank of Japan
+    aliases: [BOJ, BoJ, Japanese central bank]
+  - canonical: PBOC
+    aliases: [People's Bank of China, China central bank, PBoC]
+  - canonical: RBI
+    aliases: [Reserve Bank of India, India central bank]
+  - canonical: BIS
+    aliases: [Bank for International Settlements]
+  - canonical: IMF
+    aliases: [International Monetary Fund]
+  - canonical: World Bank
+    aliases: [WB, International Bank for Reconstruction and Development, IBRD]
+
+  # ── Financial regulators ──────────────────────────────────────────
+  - canonical: SEC
+    aliases: [Securities and Exchange Commission, US SEC,
+              U.S. Securities and Exchange Commission]
+  - canonical: FCA
+    aliases: [Financial Conduct Authority, UK FCA]
+  - canonical: PRA
+    aliases: [Prudential Regulation Authority, UK PRA]
+  - canonical: ESMA
+    aliases: [European Securities and Markets Authority]
+  - canonical: CFTC
+    aliases: [Commodity Futures Trading Commission]
+  - canonical: FINRA
+    aliases: [Financial Industry Regulatory Authority]
+  - canonical: BaFin
+    aliases: [Federal Financial Supervisory Authority, German BaFin]
+  - canonical: FSCA
+    aliases: [Financial Sector Conduct Authority, SA FSCA]
+  - canonical: PA
+    aliases: [Prudential Authority, SA Prudential Authority]
+  - canonical: NCR
+    aliases: [National Credit Regulator, SA NCR]
+  - canonical: OFAC
+    aliases: [Office of Foreign Assets Control, US OFAC, US Treasury OFAC]
+  - canonical: FATF
+    aliases: [Financial Action Task Force]
+
+  # ── South African financial groups ───────────────────────────────
+  - canonical: ABSA
+    aliases: [ABSA Group, ABSA Bank, ABSA Group Limited]
+  - canonical: Standard Bank
+    aliases: [Stanbic, SBG, Standard Bank Group, Standard Bank of South Africa]
+  - canonical: FirstRand
+    aliases: [FNB, First National Bank, FirstRand Group, RMB, Rand Merchant Bank,
+              WesBank]
+  - canonical: Nedbank
+    aliases: [Nedbank Group, Nedcor]
+  - canonical: Capitec
+    aliases: [Capitec Bank, Capitec Holdings]
+  - canonical: Investec
+    aliases: [Investec Group, Investec Limited]
+  - canonical: Old Mutual
+    aliases: [OM, Old Mutual Limited, Old Mutual Group]
+  - canonical: Discovery
+    aliases: [Discovery Group, Discovery Holdings, Discovery Limited,
+              Discovery Bank, Discovery Health]
+  - canonical: Sanlam
+    aliases: [Sanlam Group, Sanlam Limited]
+  - canonical: Momentum Metropolitan
+    aliases: [Momentum, MMI Holdings, Momentum Group]
+
+  # ── Global banks ──────────────────────────────────────────────────
+  - canonical: JPMorgan Chase
+    aliases: [JP Morgan, JPMorgan, JPMC, JPM, J.P. Morgan,
+              JPMorgan Chase & Co]
+  - canonical: Goldman Sachs
+    aliases: [GS, Goldman, Goldman Sachs Group]
+  - canonical: Morgan Stanley
+    aliases: [Morgan Stanley & Co]
+  - canonical: Citigroup
+    aliases: [Citi, Citibank, C]
+  - canonical: Bank of America
+    aliases: [BofA, BoA, BAC, BoA Merrill, Merrill Lynch]
+  - canonical: HSBC
+    aliases: [HSBC Holdings, Hongkong and Shanghai Banking Corporation]
+  - canonical: Barclays
+    aliases: [Barclays Bank, Barclays PLC]
+  - canonical: Deutsche Bank
+    aliases: [DB, Deutsche]
+  - canonical: UBS
+    aliases: [UBS Group, Union Bank of Switzerland]
+  - canonical: BNP Paribas
+    aliases: [BNP, Paribas]
+  - canonical: Santander
+    aliases: [Banco Santander]
+  - canonical: ICBC
+    aliases: [Industrial and Commercial Bank of China]
+  - canonical: China Construction Bank
+    aliases: [CCB]
+
+  # ── Big tech ──────────────────────────────────────────────────────
+  - canonical: Apple
+    aliases: [Apple Inc, AAPL, Apple Computer]
+  - canonical: Microsoft
+    aliases: [MSFT, Microsoft Corporation, MS Corporation]
+  - canonical: Alphabet
+    aliases: [Google, GOOG, GOOGL, Google LLC, Alphabet Inc]
+  - canonical: Amazon
+    aliases: [AMZN, Amazon.com, Amazon Inc]
+  - canonical: Meta
+    aliases: [Facebook, Meta Platforms, FB, Meta Inc]
+  - canonical: Tesla
+    aliases: [TSLA, Tesla Inc, Tesla Motors]
+  - canonical: Nvidia
+    aliases: [NVDA, Nvidia Corporation, Nvidia Corp]
+  - canonical: OpenAI
+    aliases: [Open AI, ChatGPT]
+  - canonical: Anthropic
+    aliases: [Claude, Anthropic PBC]
+  - canonical: AWS
+    aliases: [Amazon Web Services, AWS Cloud]
+  - canonical: Azure
+    aliases: [Microsoft Azure, Azure Cloud]
+  - canonical: Google Cloud
+    aliases: [GCP, Google Cloud Platform]
+
+  # ── Energy / commodities ──────────────────────────────────────────
+  - canonical: Aramco
+    aliases: [Saudi Aramco, Saudi Arabian Oil Company, ARAMCO]
+  - canonical: ExxonMobil
+    aliases: [Exxon, XOM, Mobil, Exxon Mobil]
+  - canonical: Shell
+    aliases: [Royal Dutch Shell, RDS, Shell PLC]
+  - canonical: BP
+    aliases: [British Petroleum, B.P.]
+  - canonical: TotalEnergies
+    aliases: [Total, TTE, Total SE, Total Energies]
+  - canonical: Chevron
+    aliases: [CVX, Chevron Corporation]
+  - canonical: OPEC
+    aliases: [Organization of the Petroleum Exporting Countries,
+              Organization of Petroleum Exporting Countries]
+  - canonical: OPEC+
+    aliases: [OPEC plus, OPEC and allies]
+  - canonical: Eskom
+    aliases: [Eskom Holdings, Eskom Holdings SOC, SA power utility,
+              South Africa power utility]
+  - canonical: Sasol
+    aliases: [Sasol Limited, Sasol Group]
+  - canonical: Glencore
+    aliases: [Glencore PLC, Glencore Xstrata]
+  - canonical: Anglo American
+    aliases: [Anglo, Anglo American PLC]
+  - canonical: BHP
+    aliases: [BHP Group, BHP Billiton]
+  - canonical: Rio Tinto
+    aliases: [Rio Tinto Group, Rio Tinto PLC]
+
+  # ── International organisations / blocs ───────────────────────────
+  - canonical: NATO
+    aliases: [North Atlantic Treaty Organization]
+  - canonical: WHO
+    aliases: [World Health Organization, World Health Organisation]
+  - canonical: WTO
+    aliases: [World Trade Organization, World Trade Organisation]
+  - canonical: UN
+    aliases: [United Nations]
+  - canonical: G7
+    aliases: [Group of Seven, G-7]
+  - canonical: G20
+    aliases: [Group of Twenty, G-20]
+  - canonical: BRICS
+    aliases: [Brazil Russia India China South Africa, BRICS+]
+  - canonical: AU
+    aliases: [African Union]
+  - canonical: ASEAN
+    aliases: [Association of Southeast Asian Nations]
+
+  # ── Insurance specific ────────────────────────────────────────────
+  - canonical: Lloyd's of London
+    aliases: [Lloyds of London, Lloyd's Market, Lloyds Market]
+  - canonical: Munich Re
+    aliases: [Munich Reinsurance, MunichRe]
+  - canonical: Swiss Re
+    aliases: [Swiss Reinsurance, SwissRe]
+  - canonical: Berkshire Hathaway
+    aliases: [BRK, BRK.A, BRK.B, Berkshire]
+  - canonical: Guy Carpenter
+    aliases: [Guy Carp, Guy Carpenter & Co]
+  - canonical: Aon
+    aliases: [Aon PLC]
+  - canonical: Marsh McLennan
+    aliases: [MMC, Marsh, Mercer]

@@ -11,8 +11,17 @@
  * a pre-filled shock set over to /scenarios/macro.
  */
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, ArrowDownRight, Minus, ExternalLink, Info } from "lucide-react";
+import {
+  ArrowUpRight,
+  ArrowDownRight,
+  Minus,
+  ExternalLink,
+  Info,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useContextStore } from "@/stores/useContextStore";
 
@@ -23,10 +32,76 @@ import { useContextStore } from "@/stores/useContextStore";
 export type PrismDirection = "up" | "down" | "neutral";
 export type PrismMagnitude = "strong" | "moderate" | "weak" | null;
 
+/** Phase 2 — one line-item in the structural reasoning breakdown. */
+export interface PrismStructuralContribution {
+  component: string;
+  label: string;
+  value: number;
+  weight: number;
+  sign: number;
+  contribution: number;
+  rationale?: string;
+}
+
+/** Phase 2 — the structural reasoning layer's output per driver. */
+export interface PrismStructural {
+  driver_code: string;
+  raw_score: number;
+  projected_pct: number;
+  is_absolute_pp: boolean;
+  direction: PrismDirection;
+  magnitude: PrismMagnitude;
+  contributions: PrismStructuralContribution[];
+  notes?: string[];
+}
+
+/** Phase 2 — one historic-event analog match. */
+export interface PrismAnalogMatch {
+  event_id: string;
+  name: string;
+  similarity: number;
+  observed_pct: number;
+  contribution: number;
+  sources?: string[];
+  notes?: string;
+}
+
+/** Phase 2 — the analog reasoning layer's output per driver. */
+export interface PrismAnalog {
+  driver_code: string;
+  projected_pct: number;
+  direction: PrismDirection;
+  n_analogs_considered: number;
+  n_analogs_strong: number;
+  agreement: "agree" | "split" | "weak" | "no_data";
+  analogs: PrismAnalogMatch[];
+  notes?: string[];
+}
+
+/** Phase 2 — confidence chip + reasoning. */
+export interface PrismConfidence {
+  score: number;        // 0..100
+  chip: "green" | "amber" | "red";
+  reasoning: string[];
+}
+
 export interface PrismDriverEntry {
   direction: PrismDirection;
   magnitude: PrismMagnitude;
   rationale: string;
+  // Phase 2 — quantitative layers (optional for back-compat with old briefs)
+  projected_pct?: number;
+  is_absolute_pp?: boolean;
+  blend?: {
+    alpha_structural: number;
+    structural_pct: number | null;
+    analog_pct: number;
+    blended_pct: number;
+  };
+  structural?: PrismStructural | null;
+  analog?: PrismAnalog;
+  confidence?: PrismConfidence;
+  narrative?: string;
 }
 
 export interface MacroImplications {
@@ -105,6 +180,40 @@ function prefillMagnitudePct(code: string, entry: PrismDriverEntry): number {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Direction-aware tone helpers — kept in sync with the cascade visuals in
+// scenarios/macro/page.tsx. A move is "harmful" if the metric drifted in
+// its bad direction, where each macro has a convention encoded below.
+// "+0.5pp sa_unemployment" is harmful (red), "+0.5pp sa_house_price_index"
+// is favourable (green). Unknown macros fall back to higher_is_worse — the
+// dominant convention for risk metrics.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const MACRO_DIRECTION: Record<string, "higher_is_better" | "higher_is_worse"> = {
+  // Risk / cost macros — higher = worse
+  gpr_index: "higher_is_worse",
+  brent_crude: "higher_is_worse",
+  usd_zar: "higher_is_worse",
+  global_reins_index: "higher_is_worse",
+  sarb_repo: "higher_is_worse",
+  sa_unemployment: "higher_is_worse",
+  // Asset / wealth macros — higher = better
+  sa_house_price_index: "higher_is_better",
+};
+
+function isHarmfulMove(delta: number, code: string): boolean {
+  if (Math.abs(delta) < 1e-9) return false;
+  const dir = MACRO_DIRECTION[code] ?? "higher_is_worse";
+  return dir === "higher_is_better" ? delta < 0 : delta > 0;
+}
+
+function deltaToneFor(delta: number | null | undefined, code: string, eps = 0.05): string {
+  if (delta == null || Math.abs(delta) < eps) return "text-muted-foreground";
+  return isHarmfulMove(delta, code)
+    ? "text-red-600 dark:text-red-400"
+    : "text-emerald-600 dark:text-emerald-400";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Row component
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -120,36 +229,236 @@ const MAGNITUDE_STYLES: Record<Exclude<PrismMagnitude, null>, string> = {
   weak:     "bg-muted text-muted-foreground border-border",
 };
 
+// Confidence chip — Phase B repaint. The chip used to share the
+// green/amber/red language with the harm-tone colors elsewhere on the
+// row, which read as a visual contradiction (a green "high-confidence"
+// chip next to a red "harmful projection" looked like the chip was
+// disagreeing). We now use a neutral palette so the chip clearly
+// reads as a meta-signal about evidence quality, not about
+// "good/bad for the book".
+//   HIGH (was "green")  → slate/indigo  (calm, neutral, "we're sure")
+//   MED  (was "amber")  → muted yellow  (cautionary but not alarming)
+//   LOW  (was "red")    → grey          ("we don't know" — not "this is bad")
+const CONFIDENCE_STYLES: Record<"green" | "amber" | "red", string> = {
+  green: "bg-slate-500/10 text-slate-700 dark:text-slate-300 border-slate-500/30",
+  amber: "bg-yellow-500/10 text-yellow-800 dark:text-yellow-300 border-yellow-500/30",
+  red:   "bg-muted text-muted-foreground border-border",
+};
+
+// Display label — moves away from the colour words so the chip can't
+// be misread as a stoplight on the projection itself.
+const CONFIDENCE_LABEL: Record<"green" | "amber" | "red", string> = {
+  green: "HIGH",
+  amber: "MED",
+  red:   "LOW",
+};
+
+function formatProjection(pct: number | undefined, isPp: boolean | undefined): string {
+  if (pct == null) return "—";
+  const sign = pct > 0 ? "+" : "";
+  const unit = isPp ? "pp" : "%";
+  return `${sign}${pct.toFixed(2)}${unit}`;
+}
+
 function DriverRow({
+  code,
   label,
   hint,
   entry,
 }: {
+  code: string;
   label: string;
   hint?: string;
   entry: PrismDriverEntry;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const mag = entry.magnitude;
+  const hasQuant = entry.projected_pct != null && (entry.structural || entry.analog);
+  const conf = entry.confidence;
+  const blend = entry.blend;
+
   return (
-    <div className="grid grid-cols-[auto_120px_90px_1fr] items-center gap-2 text-xs">
-      <DirectionArrow d={entry.direction} />
-      <div className="flex flex-col leading-tight">
-        <span className="font-medium text-foreground">{label}</span>
-        {hint && <span className="text-[10px] text-muted-foreground">{hint}</span>}
-      </div>
-      {mag ? (
+    <div className="rounded-md border border-border/40 bg-background/40">
+      {/* Compact header row — direction + label + projected number + confidence */}
+      <button
+        type="button"
+        onClick={() => hasQuant && setExpanded((v) => !v)}
+        className={cn(
+          "grid w-full items-center gap-2 px-2 py-1.5 text-left text-xs",
+          "grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]",
+          hasQuant ? "cursor-pointer hover:bg-muted/30" : "cursor-default",
+        )}
+      >
+        <DirectionArrow d={entry.direction} />
+        <div className="min-w-0 flex flex-col leading-tight">
+          <span className="truncate font-medium text-foreground">{label}</span>
+          {hint && <span className="text-[10px] text-muted-foreground">{hint}</span>}
+        </div>
+        {/* The number — Phase 2 quantitative projection (or em-dash if absent).
+            Tone is direction-aware: e.g. -2pp on sa_unemployment is favourable
+            (green) but -2% on sa_house_price_index is harmful (red). */}
         <span
           className={cn(
-            "inline-flex justify-center rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-            MAGNITUDE_STYLES[mag]
+            "min-w-[60px] text-right text-xs font-semibold tabular-nums",
+            hasQuant && entry.projected_pct != null
+              ? deltaToneFor(entry.projected_pct, code, 0.01)
+              : entry.direction === "up"
+                ? deltaToneFor(1, code, 0)
+                : entry.direction === "down"
+                  ? deltaToneFor(-1, code, 0)
+                  : "text-muted-foreground",
           )}
         >
-          {mag}
+          {hasQuant
+            ? formatProjection(entry.projected_pct, entry.is_absolute_pp)
+            : mag ? (
+                <span className={cn("inline-flex justify-center rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide", MAGNITUDE_STYLES[mag])}>
+                  {mag}
+                </span>
+              ) : "—"}
         </span>
-      ) : (
-        <span className="text-[10px] text-muted-foreground text-center">—</span>
+        {/* Confidence chip — Phase 2.4 / Phase B repaint. Reads as
+            evidence quality (HIGH/MED/LOW), not as good/bad. */}
+        {conf ? (
+          <span
+            className={cn(
+              "inline-flex items-center rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider",
+              CONFIDENCE_STYLES[conf.chip],
+            )}
+            title={(conf.reasoning ?? []).join(" · ") || `Confidence ${conf.score}/100`}
+          >
+            {CONFIDENCE_LABEL[conf.chip]}
+          </span>
+        ) : (
+          <span className="text-[9px] text-muted-foreground">—</span>
+        )}
+        {hasQuant ? (
+          expanded ? (
+            <ChevronUp className="h-3 w-3 text-muted-foreground" />
+          ) : (
+            <ChevronDown className="h-3 w-3 text-muted-foreground" />
+          )
+        ) : (
+          <span className="w-3" />
+        )}
+      </button>
+
+      {/* Narrative — rendered just below the header when present, even when collapsed */}
+      {(entry.narrative || (!hasQuant && entry.rationale)) && (
+        <div className="px-2 pb-1.5 -mt-0.5">
+          <p className="text-[11px] leading-snug text-muted-foreground">
+            {entry.narrative || entry.rationale}
+          </p>
+        </div>
       )}
-      <span className="text-muted-foreground leading-snug">{entry.rationale}</span>
+
+      {/* Expanded — structural + analog + blend breakdown */}
+      {expanded && hasQuant && (
+        <div className="space-y-2 border-t border-border/40 bg-muted/20 px-2.5 py-2 text-[11px]">
+          {/* Structural reasoning */}
+          {entry.structural && entry.structural.contributions.length > 0 && (
+            <div>
+              <p className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span>Structural reasoning</span>
+                <span className="font-normal normal-case tracking-normal tabular-nums">
+                  {formatProjection(entry.structural.projected_pct, entry.is_absolute_pp)}
+                </span>
+              </p>
+              <ul className="space-y-0.5">
+                {entry.structural.contributions
+                  .filter((c) => Math.abs(c.contribution) > 0.001)
+                  .sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution))
+                  .slice(0, 5)
+                  .map((c, i) => (
+                    <li key={i} className="grid grid-cols-[1fr_auto] gap-2 text-[10.5px]">
+                      <span className="truncate text-foreground/80" title={c.rationale}>
+                        {c.label}
+                      </span>
+                      <span
+                        className={cn(
+                          "tabular-nums",
+                          deltaToneFor(c.contribution, code, 0.001),
+                        )}
+                      >
+                        {c.contribution > 0 ? "+" : ""}
+                        {c.contribution.toFixed(3)}
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Analog reasoning */}
+          {entry.analog && entry.analog.analogs.length > 0 && (
+            <div>
+              <p className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span>
+                  Historic analogs
+                  <span className="ml-1 font-normal normal-case tracking-normal text-[9px]">
+                    ({entry.analog.agreement})
+                  </span>
+                </span>
+                <span className="font-normal normal-case tracking-normal tabular-nums">
+                  {formatProjection(entry.analog.projected_pct, entry.is_absolute_pp)}
+                </span>
+              </p>
+              <ul className="space-y-0.5">
+                {entry.analog.analogs.slice(0, 3).map((a, i) => (
+                  <li key={i} className="grid grid-cols-[auto_1fr_auto] gap-2 text-[10.5px]" title={a.notes ?? ""}>
+                    <span
+                      className="rounded bg-muted px-1 py-0.5 text-[9px] tabular-nums text-muted-foreground"
+                      title={`Similarity ${a.similarity.toFixed(2)}`}
+                    >
+                      {a.similarity.toFixed(2)}
+                    </span>
+                    <span className="truncate text-foreground/80">{a.name}</span>
+                    <span
+                      className={cn(
+                        "tabular-nums text-[10px]",
+                        deltaToneFor(a.observed_pct, code, 0.05),
+                      )}
+                    >
+                      {a.observed_pct > 0 ? "+" : ""}
+                      {a.observed_pct.toFixed(1)}{entry.is_absolute_pp ? "pp" : "%"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Blend formula */}
+          {blend && (
+            <div className="rounded border border-border/40 bg-background/40 px-2 py-1 text-[10.5px] text-muted-foreground">
+              <span className="font-medium">Blend:</span>{" "}
+              {blend.alpha_structural.toFixed(1)} × structural{" "}
+              ({blend.structural_pct != null ? formatProjection(blend.structural_pct, entry.is_absolute_pp) : "n/a"}){" "}
+              + {(1 - blend.alpha_structural).toFixed(1)} × analog{" "}
+              ({formatProjection(blend.analog_pct, entry.is_absolute_pp)}){" "}
+              = <strong className="text-foreground">
+                {formatProjection(blend.blended_pct, entry.is_absolute_pp)}
+              </strong>
+            </div>
+          )}
+
+          {/* Confidence reasoning lines */}
+          {conf && conf.reasoning && conf.reasoning.length > 0 && (
+            <div className="border-t border-border/30 pt-1.5">
+              <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Confidence: {CONFIDENCE_LABEL[conf.chip]} ({conf.score}/100)
+              </p>
+              <ul className="space-y-0.5">
+                {conf.reasoning.map((r, i) => (
+                  <li key={i} className="text-[10.5px] text-muted-foreground/90">
+                    • {r}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -239,9 +548,9 @@ export function PrismPanel({
         </div>
         <span
           className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground"
-          title="Qualitative directional outlook — not a forecast."
+          title="Each driver is a blend of structural reasoning (cluster rubric → driver sensitivity) and analogical reasoning (similar historic events' observed macro moves). Expand any row to see the breakdown."
         >
-          <Info className="h-3 w-3" /> directional
+          <Info className="h-3 w-3" /> structural × analog
         </span>
       </div>
 
@@ -256,7 +565,7 @@ export function PrismPanel({
               magnitude: null,
               rationale: "Not material for this cluster category",
             };
-          return <DriverRow key={code} label={label} hint={hint} entry={entry} />;
+          return <DriverRow key={code} code={code} label={label} hint={hint} entry={entry} />;
         })}
       </div>
 

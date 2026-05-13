@@ -1,0 +1,2010 @@
+# Prism — historic event library (auto-regen via derive_event_deltas.py).
+# Hand-edit fields above macro_deltas; macro_deltas is computed from
+# macro_series_points and overwritten on re-run.
+
+events:
+- id: covid_q1_2020
+  name: COVID-19 Initial Shock
+  window:
+    start: 2020-02-15
+    end: 2020-05-31
+  rubric_sig:
+    category:
+      operational: 0.5
+      market: 0.85
+      climate: 0.05
+      credit: 0.35
+    entities:
+    - WHO
+    - China
+    - United States
+    - pandemic
+    - lockdown
+    sentiment: -0.85
+  region_tags:
+  - Global
+  - China
+  - United States
+  - European Union
+  sources:
+  - IMF WEO April 2020
+  - SARB FSR May 2020
+  notes: 'Pandemic-driven demand collapse + supply-chain breakage. Brent bottomed
+    -65% before OPEC+ cuts; ZAR weakened on EM risk-off.
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 57.32
+      baseline_date: '2020-02-14'
+      peak_value: 59.31
+      peak_pct: 3.47
+      trough_value: 19.33
+      trough_pct: -66.28
+      end_value: 35.33
+      end_pct: -38.36
+      amplitude_pct: -66.28
+      days_to_peak: 5
+      days_to_trough: 66
+      n_obs_in_window: 72
+    usd_zar:
+      baseline_value: 14.905
+      baseline_date: '2020-02-14'
+      peak_value: 19.2486
+      peak_pct: 29.14
+      trough_value: 14.8814
+      trough_pct: -0.16
+      end_value: 17.4773
+      end_pct: 17.26
+      amplitude_pct: 29.14
+      days_to_peak: 51
+      days_to_trough: 2
+      n_obs_in_window: 75
+    gpr_index:
+      baseline_value: 168.0
+      baseline_date: '2020-01-31'
+      peak_value: 87.5
+      peak_pct: -47.92
+      trough_value: 87.5
+      trough_pct: -47.92
+      end_value: 87.5
+      end_pct: -47.92
+      amplitude_pct: -47.92
+      days_to_peak: 75
+      days_to_trough: 75
+      n_obs_in_window: 1
+    sa_cpi_yoy:
+      baseline_value: 4.5
+      baseline_date: '2020-01-31'
+      peak_value: 3.0
+      peak_pct: -33.33
+      trough_value: 3.0
+      trough_pct: -33.33
+      end_value: 3.0
+      end_pct: -33.33
+      amplitude_pct: -33.33
+      days_to_peak: 75
+      days_to_trough: 75
+      n_obs_in_window: 1
+    sa_repo_rate:
+      baseline_value: 6.25
+      baseline_date: '2020-01-16'
+      peak_value: 5.25
+      peak_pct: -16.0
+      trough_value: 3.75
+      trough_pct: -40.0
+      end_value: 3.75
+      end_pct: -40.0
+      amplitude_pct: -40.0
+      days_to_peak: 33
+      days_to_trough: 96
+      n_obs_in_window: 3
+    sa_10y_bond_yield:
+      baseline_value: 8.93
+      baseline_date: '2020-01-31'
+      peak_value: 11.82
+      peak_pct: 32.36
+      trough_value: 11.82
+      trough_pct: 32.36
+      end_value: 11.82
+      end_pct: 32.36
+      amplitude_pct: 32.36
+      days_to_peak: 45
+      days_to_trough: 45
+      n_obs_in_window: 1
+    jse_allshare:
+      baseline_value: 57861.7617
+      baseline_date: '2020-02-14'
+      peak_value: 58187.9609
+      peak_pct: 0.56
+      trough_value: 37963.0117
+      trough_pct: -34.39
+      end_value: 50483.0
+      end_pct: -12.75
+      amplitude_pct: -34.39
+      days_to_peak: 2
+      days_to_trough: 33
+      n_obs_in_window: 71
+    jse_insurance:
+      baseline_value: 8517.5996
+      baseline_date: '2020-02-14'
+      peak_value: 8603.6504
+      peak_pct: 1.01
+      trough_value: 4394.1299
+      trough_pct: -48.41
+      end_value: 5103.27
+      end_pct: -40.09
+      amplitude_pct: -48.41
+      days_to_peak: 4
+      days_to_trough: 89
+      n_obs_in_window: 71
+    sa_fuel_pump_price:
+      baseline_value: 16.2
+      baseline_date: '2020-01-01'
+      peak_value: 14.3
+      peak_pct: -11.73
+      trough_value: 14.3
+      trough_pct: -11.73
+      end_value: 14.3
+      end_pct: -11.73
+      amplitude_pct: -11.73
+      days_to_peak: 46
+      days_to_trough: 46
+      n_obs_in_window: 1
+    sarb_repo:
+      baseline_value: 6.25
+      baseline_date: '2020-01-16'
+      peak_value: 5.25
+      peak_pct: -16.0
+      trough_value: 3.75
+      trough_pct: -40.0
+      end_value: 3.75
+      end_pct: -40.0
+      amplitude_pct: -40.0
+      days_to_peak: 33
+      days_to_trough: 96
+      n_obs_in_window: 3
+    sa_house_price_index:
+      baseline_value: 126.1851
+      baseline_date: '2020-01-31'
+      peak_value: 98.7229
+      peak_pct: -21.76
+      trough_value: 98.7229
+      trough_pct: -21.76
+      end_value: 98.7229
+      end_pct: -21.76
+      amplitude_pct: -21.76
+      days_to_peak: 75
+      days_to_trough: 75
+      n_obs_in_window: 1
+- id: russia_ukraine_2022
+  name: Russia-Ukraine Invasion
+  window:
+    start: 2022-02-24
+    end: 2022-05-31
+  rubric_sig:
+    category:
+      operational: 0.4
+      regulatory: 0.7
+      market: 0.6
+    entities:
+    - Russia
+    - Ukraine
+    - NATO
+    - OFAC
+    - sanctions
+    sentiment: -0.8
+  region_tags:
+  - Russia
+  - Ukraine
+  - European Union
+  - Global
+  sources:
+  - BIS Quarterly Review June 2022
+  - ECB Financial Stability Review May 2022
+  notes: 'Western sanctions, energy supply disruption, EM risk-off. Brent spiked,
+    ZAR weakened, reinsurance pricing tightened.
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 99.08
+      baseline_date: '2022-02-24'
+      peak_value: 127.98
+      peak_pct: 29.17
+      trough_value: 97.93
+      trough_pct: -1.16
+      end_value: 122.84
+      end_pct: 23.98
+      amplitude_pct: 29.17
+      days_to_peak: 12
+      days_to_trough: 1
+      n_obs_in_window: 67
+    usd_zar:
+      baseline_value: 15.0935
+      baseline_date: '2022-02-24'
+      peak_value: 16.2222
+      peak_pct: 7.48
+      trough_value: 14.4822
+      trough_pct: -4.05
+      end_value: 15.4768
+      end_pct: 2.54
+      amplitude_pct: 7.48
+      days_to_peak: 75
+      days_to_trough: 35
+      n_obs_in_window: 69
+    gpr_index:
+      baseline_value: 145.8
+      baseline_date: '2022-01-31'
+      peak_value: 285.4
+      peak_pct: 95.75
+      trough_value: 248.6
+      trough_pct: 70.51
+      end_value: 248.6
+      end_pct: 70.51
+      amplitude_pct: 95.75
+      days_to_peak: 4
+      days_to_trough: 35
+      n_obs_in_window: 2
+    sa_cpi_yoy:
+      baseline_value: 5.7
+      baseline_date: '2022-01-31'
+      peak_value: 5.9
+      peak_pct: 3.51
+      trough_value: 5.9
+      trough_pct: 3.51
+      end_value: 5.9
+      end_pct: 3.51
+      amplitude_pct: 3.51
+      days_to_peak: 65
+      days_to_trough: 65
+      n_obs_in_window: 1
+    sa_repo_rate:
+      baseline_value: 4.0
+      baseline_date: '2022-01-27'
+      peak_value: 4.75
+      peak_pct: 18.75
+      trough_value: 4.25
+      trough_pct: 6.25
+      end_value: 4.75
+      end_pct: 18.75
+      amplitude_pct: 18.75
+      days_to_peak: 84
+      days_to_trough: 28
+      n_obs_in_window: 2
+    sa_10y_bond_yield:
+      baseline_value: 9.78
+      baseline_date: '2021-12-31'
+      peak_value: 10.27
+      peak_pct: 5.01
+      trough_value: 10.27
+      trough_pct: 5.01
+      end_value: 10.27
+      end_pct: 5.01
+      amplitude_pct: 5.01
+      days_to_peak: 35
+      days_to_trough: 35
+      n_obs_in_window: 1
+    jse_allshare:
+      baseline_value: 73697.1094
+      baseline_date: '2022-02-24'
+      peak_value: 77536.1172
+      peak_pct: 5.21
+      trough_value: 66769.1172
+      trough_pct: -9.4
+      end_value: 72094.8672
+      end_pct: -2.17
+      amplitude_pct: -9.4
+      days_to_peak: 6
+      days_to_trough: 74
+      n_obs_in_window: 64
+    jse_insurance:
+      baseline_value: 9484.3398
+      baseline_date: '2022-02-24'
+      peak_value: 11039.6201
+      peak_pct: 16.4
+      trough_value: 9167.2305
+      trough_pct: -3.34
+      end_value: 10647.9102
+      end_pct: 12.27
+      amplitude_pct: 16.4
+      days_to_peak: 33
+      days_to_trough: 12
+      n_obs_in_window: 64
+    sa_unemployment:
+      baseline_value: 35.3
+      baseline_date: '2021-12-31'
+      peak_value: 34.5
+      peak_pct: -2.27
+      trough_value: 34.5
+      trough_pct: -2.27
+      end_value: 34.5
+      end_pct: -2.27
+      amplitude_pct: -2.27
+      days_to_peak: 35
+      days_to_trough: 35
+      n_obs_in_window: 1
+    sa_fuel_pump_price:
+      baseline_value: 20.07
+      baseline_date: '2022-01-01'
+      peak_value: 21.84
+      peak_pct: 8.82
+      trough_value: 21.84
+      trough_pct: 8.82
+      end_value: 21.84
+      end_pct: 8.82
+      amplitude_pct: 8.82
+      days_to_peak: 36
+      days_to_trough: 36
+      n_obs_in_window: 1
+    sarb_repo:
+      baseline_value: 4.0
+      baseline_date: '2022-01-27'
+      peak_value: 4.75
+      peak_pct: 18.75
+      trough_value: 4.25
+      trough_pct: 6.25
+      end_value: 4.75
+      end_pct: 18.75
+      amplitude_pct: 18.75
+      days_to_peak: 84
+      days_to_trough: 28
+      n_obs_in_window: 2
+    sa_house_price_index:
+      baseline_value: 144.6227
+      baseline_date: '2022-01-31'
+      peak_value: 151.3352
+      peak_pct: 4.64
+      trough_value: 151.3352
+      trough_pct: 4.64
+      end_value: 151.3352
+      end_pct: 4.64
+      amplitude_pct: 4.64
+      days_to_peak: 65
+      days_to_trough: 65
+      n_obs_in_window: 1
+- id: hamas_israel_war_2023
+  name: Hamas-Israel War Onset
+  window:
+    start: 2023-10-07
+    end: 2024-01-31
+  rubric_sig:
+    category:
+      operational: 0.3
+      regulatory: 0.55
+    entities:
+    - Israel
+    - Iran
+    - Middle East
+    - Hamas
+    sentiment: -0.75
+  region_tags:
+  - Israel
+  - Middle East
+  - Global
+  sources:
+  - EIA STEO November 2023
+  - IMF Regional Economic Outlook MCD
+  notes: 'Middle East flashpoint; oil risk premium spiked then faded as supply remained
+    intact. ZAR moved modestly on EM beta.
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 84.58
+      baseline_date: '2023-10-06'
+      peak_value: 92.38
+      peak_pct: 9.22
+      trough_value: 73.24
+      trough_pct: -13.41
+      end_value: 81.71
+      end_pct: -3.39
+      amplitude_pct: -13.41
+      days_to_peak: 12
+      days_to_trough: 66
+      n_obs_in_window: 80
+    usd_zar:
+      baseline_value: 19.5073
+      baseline_date: '2023-10-06'
+      peak_value: 19.3567
+      peak_pct: -0.77
+      trough_value: 18.1632
+      trough_pct: -6.89
+      end_value: 18.7793
+      end_pct: -3.73
+      amplitude_pct: -6.89
+      days_to_peak: 2
+      days_to_trough: 76
+      n_obs_in_window: 83
+    gpr_index:
+      baseline_value: 109.8
+      baseline_date: '2023-06-30'
+      peak_value: 184.5
+      peak_pct: 68.03
+      trough_value: 161.2
+      trough_pct: 46.81
+      end_value: 161.2
+      end_pct: 46.81
+      amplitude_pct: 68.03
+      days_to_peak: 24
+      days_to_trough: 85
+      n_obs_in_window: 2
+    global_reins_index:
+      baseline_value: 149.2
+      baseline_date: '2023-07-01'
+      peak_value: 153.4
+      peak_pct: 2.82
+      trough_value: 153.4
+      trough_pct: 2.82
+      end_value: 153.4
+      end_pct: 2.82
+      amplitude_pct: 2.82
+      days_to_peak: 86
+      days_to_trough: 86
+      n_obs_in_window: 1
+    sa_cpi_yoy:
+      baseline_value: 4.7
+      baseline_date: '2023-07-31'
+      peak_value: 5.9
+      peak_pct: 25.53
+      trough_value: 5.3
+      trough_pct: 12.77
+      end_value: 5.3
+      end_pct: 12.77
+      amplitude_pct: 25.53
+      days_to_peak: 24
+      days_to_trough: 116
+      n_obs_in_window: 2
+    sa_10y_bond_yield:
+      baseline_value: 12.1
+      baseline_date: '2023-09-30'
+      peak_value: 11.24
+      peak_pct: -7.11
+      trough_value: 11.24
+      trough_pct: -7.11
+      end_value: 11.24
+      end_pct: -7.11
+      amplitude_pct: -7.11
+      days_to_peak: 85
+      days_to_trough: 85
+      n_obs_in_window: 1
+    jse_allshare:
+      baseline_value: 71657.25
+      baseline_date: '2023-10-06'
+      peak_value: 76893.1484
+      peak_pct: 7.31
+      trough_value: 69451.9688
+      trough_pct: -3.08
+      end_value: 74555.8672
+      end_pct: 4.05
+      amplitude_pct: 7.31
+      days_to_peak: 83
+      days_to_trough: 20
+      n_obs_in_window: 79
+    jse_insurance:
+      baseline_value: 9839.3701
+      baseline_date: '2023-10-06'
+      peak_value: 10948.29
+      peak_pct: 11.27
+      trough_value: 9393.5
+      trough_pct: -4.53
+      end_value: 10546.2998
+      end_pct: 7.18
+      amplitude_pct: 11.27
+      days_to_peak: 83
+      days_to_trough: 20
+      n_obs_in_window: 79
+    sa_unemployment:
+      baseline_value: 31.9
+      baseline_date: '2023-09-30'
+      peak_value: 32.1
+      peak_pct: 0.63
+      trough_value: 32.1
+      trough_pct: 0.63
+      end_value: 32.1
+      end_pct: 0.63
+      amplitude_pct: 0.63
+      days_to_peak: 85
+      days_to_trough: 85
+      n_obs_in_window: 1
+    sa_fuel_pump_price:
+      baseline_value: 25.68
+      baseline_date: '2023-10-01'
+      peak_value: 23.94
+      peak_pct: -6.78
+      trough_value: 23.94
+      trough_pct: -6.78
+      end_value: 23.94
+      end_pct: -6.78
+      amplitude_pct: -6.78
+      days_to_peak: 86
+      days_to_trough: 86
+      n_obs_in_window: 1
+    sa_house_price_index:
+      baseline_value: 123.7749
+      baseline_date: '2023-07-31'
+      peak_value: 143.2596
+      peak_pct: 15.74
+      trough_value: 138.8057
+      trough_pct: 12.14
+      end_value: 143.2596
+      end_pct: 15.74
+      amplitude_pct: 15.74
+      days_to_peak: 116
+      days_to_trough: 24
+      n_obs_in_window: 2
+- id: saudi_abqaiq_strike_2019
+  name: Saudi Abqaiq Drone Strike
+  window:
+    start: 2019-09-14
+    end: 2019-10-31
+  rubric_sig:
+    category:
+      operational: 0.85
+      climate: 0.05
+      regulatory: 0.3
+    entities:
+    - Saudi Aramco
+    - Saudi Arabia
+    - Iran
+    - OPEC
+    sentiment: -0.7
+  region_tags:
+  - Saudi Arabia
+  - Middle East
+  - Global
+  sources:
+  - EIA STEO October 2019
+  - IEA Oil Market Report
+  notes: 'Drone attack temporarily knocked out 50% of Saudi processing capacity. Brent
+    spiked ~15% then reversed as restoration was faster than feared.
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 60.22
+      baseline_date: '2019-09-13'
+      peak_value: 69.02
+      peak_pct: 14.61
+      trough_value: 57.69
+      trough_pct: -4.2
+      end_value: 60.23
+      end_pct: 0.02
+      amplitude_pct: 14.61
+      days_to_peak: 2
+      days_to_trough: 18
+      n_obs_in_window: 34
+    usd_zar:
+      baseline_value: 14.5877
+      baseline_date: '2019-09-13'
+      peak_value: 15.3223
+      peak_pct: 5.04
+      trough_value: 14.5651
+      trough_pct: -0.15
+      end_value: 14.971
+      end_pct: 2.63
+      amplitude_pct: 5.04
+      days_to_peak: 18
+      days_to_trough: 45
+      n_obs_in_window: 34
+    jse_allshare:
+      baseline_value: 57123.7812
+      baseline_date: '2019-09-13'
+      peak_value: 57853.8984
+      peak_pct: 1.28
+      trough_value: 53727.2891
+      trough_pct: -5.95
+      end_value: 56425.1094
+      end_pct: -1.22
+      amplitude_pct: -5.95
+      days_to_peak: 2
+      days_to_trough: 19
+      n_obs_in_window: 33
+    jse_insurance:
+      baseline_value: 9241.2002
+      baseline_date: '2019-09-13'
+      peak_value: 9579.2002
+      peak_pct: 3.66
+      trough_value: 8647.5801
+      trough_pct: -6.42
+      end_value: 8963.6797
+      end_pct: -3.0
+      amplitude_pct: -6.42
+      days_to_peak: 2
+      days_to_trough: 18
+      n_obs_in_window: 33
+- id: us_china_trade_2018
+  name: US-China Trade War Escalation
+  window:
+    start: 2018-06-15
+    end: 2019-05-31
+  rubric_sig:
+    category:
+      regulatory: 0.85
+      market: 0.5
+    entities:
+    - United States
+    - China
+    - WTO
+    sentiment: -0.55
+  region_tags:
+  - United States
+  - China
+  - Global
+  sources:
+  - IMF WEO October 2018
+  - WTO Trade Statistics 2019
+  notes: 'Successive tariff rounds. JSE softened, ZAR weakened on EM risk-off; oil
+    price moves dominated by supply rather than trade.
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 73.44
+      baseline_date: '2018-06-15'
+      peak_value: 86.29
+      peak_pct: 17.5
+      trough_value: 50.47
+      trough_pct: -31.28
+      end_value: 64.49
+      end_pct: -12.19
+      amplitude_pct: -31.28
+      days_to_peak: 110
+      days_to_trough: 192
+      n_obs_in_window: 241
+    usd_zar:
+      baseline_value: 13.4371
+      baseline_date: '2018-06-15'
+      peak_value: 15.4011
+      peak_pct: 14.62
+      trough_value: 13.0975
+      trough_pct: -2.53
+      end_value: 14.769
+      end_pct: 9.91
+      amplitude_pct: 14.62
+      days_to_peak: 83
+      days_to_trough: 41
+      n_obs_in_window: 250
+    jse_allshare:
+      baseline_value: 57660.5
+      baseline_date: '2018-06-15'
+      peak_value: 60165.5117
+      peak_pct: 4.34
+      trough_value: 50434.3906
+      trough_pct: -12.53
+      end_value: 55650.4102
+      end_pct: -3.49
+      amplitude_pct: -12.53
+      days_to_peak: 75
+      days_to_trough: 178
+      n_obs_in_window: 240
+    jse_insurance:
+      baseline_value: 9013.9004
+      baseline_date: '2018-06-15'
+      peak_value: 10049.5898
+      peak_pct: 11.49
+      trough_value: 8061.73
+      trough_pct: -10.56
+      end_value: 9667.5303
+      end_pct: 7.25
+      amplitude_pct: 11.49
+      days_to_peak: 322
+      days_to_trough: 130
+      n_obs_in_window: 240
+- id: brexit_referendum_2016
+  name: Brexit Referendum
+  window:
+    start: 2016-06-23
+    end: 2016-12-31
+  rubric_sig:
+    category:
+      regulatory: 0.85
+      market: 0.5
+    entities:
+    - United Kingdom
+    - European Union
+    sentiment: -0.55
+  region_tags:
+  - United Kingdom
+  - European Union
+  - Global
+  sources:
+  - Bank of England Inflation Report August 2016
+  - IMF WEO July 2016 Update
+  notes: 'GBP plummeted; FTSE held up on currency translation effect. ZAR caught in
+    EM risk-off knee-jerk before recovering.
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 50.91
+      baseline_date: '2016-06-23'
+      peak_value: 56.22
+      peak_pct: 10.43
+      trough_value: 41.8
+      trough_pct: -17.89
+      end_value: 56.13
+      end_pct: 10.25
+      amplitude_pct: -17.89
+      days_to_peak: 188
+      days_to_trough: 40
+      n_obs_in_window: 131
+    usd_zar:
+      baseline_value: 14.566
+      baseline_date: '2016-06-23'
+      peak_value: 15.3933
+      peak_pct: 5.68
+      trough_value: 13.2312
+      trough_pct: -9.16
+      end_value: 13.5743
+      end_pct: -6.81
+      amplitude_pct: -9.16
+      days_to_peak: 5
+      days_to_trough: 139
+      n_obs_in_window: 137
+    jse_allshare:
+      baseline_value: 53585.5312
+      baseline_date: '2016-06-23'
+      peak_value: 53764.2617
+      peak_pct: 0.33
+      trough_value: 48935.8984
+      trough_pct: -8.68
+      end_value: 50653.5391
+      end_pct: -5.47
+      amplitude_pct: -8.68
+      days_to_peak: 34
+      days_to_trough: 166
+      n_obs_in_window: 132
+    jse_insurance:
+      baseline_value: 6700.0601
+      baseline_date: '2016-06-23'
+      peak_value: 7827.9902
+      peak_pct: 16.83
+      trough_value: 6127.8599
+      trough_pct: -8.54
+      end_value: 7754.54
+      end_pct: 15.74
+      amplitude_pct: 16.83
+      days_to_peak: 169
+      days_to_trough: 13
+      n_obs_in_window: 132
+- id: gfc_lehman_2008
+  name: Global Financial Crisis (Lehman + after)
+  window:
+    start: 2008-09-15
+    end: 2009-03-31
+  rubric_sig:
+    category:
+      credit: 0.95
+      market: 0.85
+      operational: 0.4
+    entities:
+    - JPMorgan Chase
+    - Goldman Sachs
+    - Federal Reserve
+    - AIG
+    sentiment: -0.9
+  region_tags:
+  - United States
+  - Global
+  - European Union
+  sources:
+  - BIS Annual Report 2009
+  - Fed FOMC minutes September 2008-March 2009
+  notes: 'Banking-system seizure; cross-asset deleveraging; Brent crashed from ~$140
+    to ~$35; ZAR weakened severely.
+
+    '
+  macro_deltas: {}
+- id: svb_credit_suisse_2023
+  name: SVB / Credit Suisse Banking Stress
+  window:
+    start: 2023-03-08
+    end: 2023-04-30
+  rubric_sig:
+    category:
+      credit: 0.8
+      market: 0.65
+      regulatory: 0.45
+    entities:
+    - Federal Reserve
+    - ECB
+    - Credit Suisse
+    - UBS
+    sentiment: -0.7
+  region_tags:
+  - United States
+  - Switzerland
+  - European Union
+  sources:
+  - Fed financial stability report May 2023
+  - ECB Financial Stability Review May 2023
+  notes: 'Regional bank failures + Credit Suisse forced sale. Brief but sharp credit
+    stress; quickly contained by Fed BTFP + central bank coordination.
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 82.66
+      baseline_date: '2023-03-08'
+      peak_value: 87.33
+      peak_pct: 5.65
+      trough_value: 72.97
+      trough_pct: -11.72
+      end_value: 79.54
+      end_pct: -3.77
+      amplitude_pct: -11.72
+      days_to_peak: 35
+      days_to_trough: 9
+      n_obs_in_window: 37
+    usd_zar:
+      baseline_value: 18.3883
+      baseline_date: '2023-03-08'
+      peak_value: 18.5608
+      peak_pct: 0.94
+      trough_value: 17.7399
+      trough_pct: -3.53
+      end_value: 18.2689
+      end_pct: -0.65
+      amplitude_pct: -3.53
+      days_to_peak: 2
+      days_to_trough: 23
+      n_obs_in_window: 38
+    gpr_index:
+      baseline_value: 132.6
+      baseline_date: '2022-12-31'
+      peak_value: 121.3
+      peak_pct: -8.52
+      trough_value: 121.3
+      trough_pct: -8.52
+      end_value: 121.3
+      end_pct: -8.52
+      amplitude_pct: -8.52
+      days_to_peak: 23
+      days_to_trough: 23
+      n_obs_in_window: 1
+    sa_cpi_yoy:
+      baseline_value: 6.9
+      baseline_date: '2023-01-31'
+      peak_value: 6.8
+      peak_pct: -1.45
+      trough_value: 6.8
+      trough_pct: -1.45
+      end_value: 6.8
+      end_pct: -1.45
+      amplitude_pct: -1.45
+      days_to_peak: 53
+      days_to_trough: 53
+      n_obs_in_window: 1
+    sa_repo_rate:
+      baseline_value: 7.25
+      baseline_date: '2023-01-26'
+      peak_value: 7.75
+      peak_pct: 6.9
+      trough_value: 7.75
+      trough_pct: 6.9
+      end_value: 7.75
+      end_pct: 6.9
+      amplitude_pct: 6.9
+      days_to_peak: 22
+      days_to_trough: 22
+      n_obs_in_window: 1
+    sa_10y_bond_yield:
+      baseline_value: 10.42
+      baseline_date: '2022-12-31'
+      peak_value: 10.83
+      peak_pct: 3.93
+      trough_value: 10.83
+      trough_pct: 3.93
+      end_value: 10.83
+      end_pct: 3.93
+      amplitude_pct: 3.93
+      days_to_peak: 23
+      days_to_trough: 23
+      n_obs_in_window: 1
+    jse_allshare:
+      baseline_value: 77741.8281
+      baseline_date: '2023-03-08'
+      peak_value: 79294.7578
+      peak_pct: 2.0
+      trough_value: 72527.9219
+      trough_pct: -6.71
+      end_value: 78218.3672
+      end_pct: 0.61
+      amplitude_pct: -6.71
+      days_to_peak: 41
+      days_to_trough: 9
+      n_obs_in_window: 34
+    jse_insurance:
+      baseline_value: 10167.54
+      baseline_date: '2023-03-08'
+      peak_value: 10306.2305
+      peak_pct: 1.36
+      trough_value: 9293.0996
+      trough_pct: -8.6
+      end_value: 9600.0898
+      end_pct: -5.58
+      amplitude_pct: -8.6
+      days_to_peak: 1
+      days_to_trough: 12
+      n_obs_in_window: 34
+    sa_unemployment:
+      baseline_value: 32.7
+      baseline_date: '2022-12-31'
+      peak_value: 32.9
+      peak_pct: 0.61
+      trough_value: 32.9
+      trough_pct: 0.61
+      end_value: 32.9
+      end_pct: 0.61
+      amplitude_pct: 0.61
+      days_to_peak: 23
+      days_to_trough: 23
+      n_obs_in_window: 1
+    sa_fuel_pump_price:
+      baseline_value: 21.4
+      baseline_date: '2023-01-01'
+      peak_value: 22.41
+      peak_pct: 4.72
+      trough_value: 22.41
+      trough_pct: 4.72
+      end_value: 22.41
+      end_pct: 4.72
+      amplitude_pct: 4.72
+      days_to_peak: 24
+      days_to_trough: 24
+      n_obs_in_window: 1
+    sarb_repo:
+      baseline_value: 7.25
+      baseline_date: '2023-01-26'
+      peak_value: 7.75
+      peak_pct: 6.9
+      trough_value: 7.75
+      trough_pct: 6.9
+      end_value: 7.75
+      end_pct: 6.9
+      amplitude_pct: 6.9
+      days_to_peak: 22
+      days_to_trough: 22
+      n_obs_in_window: 1
+    sa_house_price_index:
+      baseline_value: 172.8243
+      baseline_date: '2023-01-31'
+      peak_value: 164.7263
+      peak_pct: -4.69
+      trough_value: 164.7263
+      trough_pct: -4.69
+      end_value: 164.7263
+      end_pct: -4.69
+      amplitude_pct: -4.69
+      days_to_peak: 53
+      days_to_trough: 53
+      n_obs_in_window: 1
+- id: taper_tantrum_2013
+  name: Bernanke Taper Tantrum
+  window:
+    start: 2013-05-22
+    end: 2013-09-30
+  rubric_sig:
+    category:
+      regulatory: 0.65
+      market: 0.8
+    entities:
+    - Federal Reserve
+    sentiment: -0.5
+  region_tags:
+  - United States
+  - Emerging Markets
+  - South Africa
+  sources:
+  - SARB Statement October 2013 MPC
+  - BIS Quarterly Review September 2013
+  notes: 'Hint of Fed bond-buying taper triggered EM sell-off. ZAR among the worst-hit;
+    SA bond yields spiked.
+
+    '
+  macro_deltas: {}
+- id: oil_crash_2015
+  name: 2015 Oil Price Crash
+  window:
+    start: 2014-11-01
+    end: 2016-01-31
+  rubric_sig:
+    category:
+      market: 0.75
+      operational: 0.4
+      regulatory: 0.3
+    entities:
+    - OPEC
+    - Saudi Arabia
+    - United States
+    sentiment: -0.45
+  region_tags:
+  - Saudi Arabia
+  - United States
+  - Global
+  sources:
+  - EIA STEO January 2016
+  - IMF Commodity Special Feature April 2015
+  notes: 'US shale surge + OPEC defense of market share. Brent fell from ~$110 to
+    ~$30. SA fuel pump prices fell; ZAR weakened modestly on EM commodity exporters.
+
+    '
+  macro_deltas: {}
+- id: china_evergrande_2021
+  name: China Evergrande Property Crisis
+  window:
+    start: 2021-09-01
+    end: 2022-03-31
+  rubric_sig:
+    category:
+      credit: 0.75
+      market: 0.65
+      regulatory: 0.4
+    entities:
+    - China
+    - Evergrande
+    sentiment: -0.65
+  region_tags:
+  - China
+  - Asia
+  - Global
+  sources:
+  - PBOC Q4 2021 Monetary Policy Report
+  - IMF Regional Economic Outlook APD
+  notes: 'Largest Chinese property developer''s liquidity crisis; spillovers to global
+    commodities (iron ore, copper) and EM sentiment.
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 71.59
+      baseline_date: '2021-09-01'
+      peak_value: 127.98
+      peak_pct: 78.77
+      trough_value: 68.87
+      trough_pct: -3.8
+      end_value: 107.91
+      end_pct: 50.73
+      amplitude_pct: 78.77
+      days_to_peak: 188
+      days_to_trough: 91
+      n_obs_in_window: 147
+    usd_zar:
+      baseline_value: 14.4884
+      baseline_date: '2021-09-01'
+      peak_value: 16.119
+      peak_pct: 11.25
+      trough_value: 14.1095
+      trough_pct: -2.62
+      end_value: 14.4822
+      end_pct: -0.04
+      amplitude_pct: 11.25
+      days_to_peak: 86
+      days_to_trough: 13
+      n_obs_in_window: 152
+    gpr_index:
+      baseline_value: 118.7
+      baseline_date: '2021-08-31'
+      peak_value: 285.4
+      peak_pct: 140.44
+      trough_value: 105.3
+      trough_pct: -11.29
+      end_value: 248.6
+      end_pct: 109.44
+      amplitude_pct: 140.44
+      days_to_peak: 180
+      days_to_trough: 60
+      n_obs_in_window: 4
+    global_reins_index:
+      baseline_value: 112.6
+      baseline_date: '2021-07-01'
+      peak_value: 118.3
+      peak_pct: 5.06
+      trough_value: 118.3
+      trough_pct: 5.06
+      end_value: 118.3
+      end_pct: 5.06
+      amplitude_pct: 5.06
+      days_to_peak: 122
+      days_to_trough: 122
+      n_obs_in_window: 1
+    sa_cpi_yoy:
+      baseline_value: 4.6
+      baseline_date: '2021-07-31'
+      peak_value: 5.7
+      peak_pct: 23.91
+      trough_value: 5.0
+      trough_pct: 8.7
+      end_value: 5.7
+      end_pct: 23.91
+      amplitude_pct: 23.91
+      days_to_peak: 152
+      days_to_trough: 60
+      n_obs_in_window: 2
+    sa_repo_rate:
+      baseline_value: 3.5
+      baseline_date: '2020-07-23'
+      peak_value: 4.25
+      peak_pct: 21.43
+      trough_value: 3.75
+      trough_pct: 7.14
+      end_value: 4.25
+      end_pct: 21.43
+      amplitude_pct: 21.43
+      days_to_peak: 204
+      days_to_trough: 78
+      n_obs_in_window: 3
+    sa_10y_bond_yield:
+      baseline_value: 9.34
+      baseline_date: '2021-06-30'
+      peak_value: 10.27
+      peak_pct: 9.96
+      trough_value: 9.65
+      trough_pct: 3.32
+      end_value: 10.27
+      end_pct: 9.96
+      amplitude_pct: 9.96
+      days_to_peak: 211
+      days_to_trough: 29
+      n_obs_in_window: 3
+    jse_allshare:
+      baseline_value: 66976.0469
+      baseline_date: '2021-09-01'
+      peak_value: 77536.1172
+      peak_pct: 15.77
+      trough_value: 61453.4219
+      trough_pct: -8.25
+      end_value: 75497.1484
+      end_pct: 12.72
+      amplitude_pct: 15.77
+      days_to_peak: 182
+      days_to_trough: 19
+      n_obs_in_window: 147
+    jse_insurance:
+      baseline_value: 8594.1904
+      baseline_date: '2021-09-01'
+      peak_value: 11039.6201
+      peak_pct: 28.45
+      trough_value: 7642.8501
+      trough_pct: -11.07
+      end_value: 10969.5801
+      end_pct: 27.64
+      amplitude_pct: 28.45
+      days_to_peak: 209
+      days_to_trough: 86
+      n_obs_in_window: 147
+    sa_unemployment:
+      baseline_value: 34.4
+      baseline_date: '2021-06-30'
+      peak_value: 35.3
+      peak_pct: 2.62
+      trough_value: 34.5
+      trough_pct: 0.29
+      end_value: 34.5
+      end_pct: 0.29
+      amplitude_pct: 2.62
+      days_to_peak: 121
+      days_to_trough: 211
+      n_obs_in_window: 3
+    sa_fuel_pump_price:
+      baseline_value: 17.97
+      baseline_date: '2021-07-01'
+      peak_value: 20.07
+      peak_pct: 11.69
+      trough_value: 18.93
+      trough_pct: 5.34
+      end_value: 20.07
+      end_pct: 11.69
+      amplitude_pct: 11.69
+      days_to_peak: 122
+      days_to_trough: 30
+      n_obs_in_window: 2
+    sarb_repo:
+      baseline_value: 3.5
+      baseline_date: '2020-07-23'
+      peak_value: 4.25
+      peak_pct: 21.43
+      trough_value: 3.75
+      trough_pct: 7.14
+      end_value: 4.25
+      end_pct: 21.43
+      amplitude_pct: 21.43
+      days_to_peak: 204
+      days_to_trough: 78
+      n_obs_in_window: 3
+    sa_house_price_index:
+      baseline_value: 132.4076
+      baseline_date: '2021-07-31'
+      peak_value: 144.6227
+      peak_pct: 9.23
+      trough_value: 133.1828
+      trough_pct: 0.59
+      end_value: 144.6227
+      end_pct: 9.23
+      amplitude_pct: 9.23
+      days_to_peak: 152
+      days_to_trough: 60
+      n_obs_in_window: 2
+- id: sarb_hike_cycle_2022_23
+  name: SARB Rate Hike Cycle
+  window:
+    start: 2021-11-18
+    end: 2023-05-31
+  rubric_sig:
+    category:
+      regulatory: 0.8
+      market: 0.6
+    entities:
+    - SARB
+    - Lesetja Kganyago
+    - MPC
+    sentiment: -0.35
+  region_tags:
+  - South Africa
+  sources:
+  - SARB MPC statements Nov 2021 - May 2023
+  - SARB FSR May 2023
+  notes: 'SARB raised repo from 3.50% to 8.25% over 18 months. House prices flatlined;
+    mortgage NPLs ticked up; ZAR mixed (rate- defense vs growth concerns).
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 81.24
+      baseline_date: '2021-11-18'
+      peak_value: 127.98
+      peak_pct: 57.53
+      trough_value: 68.87
+      trough_pct: -15.23
+      end_value: 72.66
+      end_pct: -10.56
+      amplitude_pct: 57.53
+      days_to_peak: 110
+      days_to_trough: 13
+      n_obs_in_window: 384
+    usd_zar:
+      baseline_value: 15.4757
+      baseline_date: '2021-11-18'
+      peak_value: 19.7745
+      peak_pct: 27.78
+      trough_value: 14.4822
+      trough_pct: -6.42
+      end_value: 19.6529
+      end_pct: 26.99
+      amplitude_pct: 27.78
+      days_to_peak: 554
+      days_to_trough: 133
+      n_obs_in_window: 400
+    gpr_index:
+      baseline_value: 105.3
+      baseline_date: '2021-10-31'
+      peak_value: 285.4
+      peak_pct: 171.04
+      trough_value: 121.3
+      trough_pct: 15.19
+      end_value: 121.3
+      end_pct: 15.19
+      amplitude_pct: 171.04
+      days_to_peak: 102
+      days_to_trough: 498
+      n_obs_in_window: 7
+    global_reins_index:
+      baseline_value: 112.6
+      baseline_date: '2021-07-01'
+      peak_value: 137.5
+      peak_pct: 22.11
+      trough_value: 118.3
+      trough_pct: 5.06
+      end_value: 137.5
+      end_pct: 22.11
+      amplitude_pct: 22.11
+      days_to_peak: 409
+      days_to_trough: 44
+      n_obs_in_window: 3
+    sa_cpi_yoy:
+      baseline_value: 5.0
+      baseline_date: '2021-10-31'
+      peak_value: 7.8
+      peak_pct: 56.0
+      trough_value: 5.7
+      trough_pct: 14.0
+      end_value: 6.8
+      end_pct: 36.0
+      amplitude_pct: 56.0
+      days_to_peak: 255
+      days_to_trough: 74
+      n_obs_in_window: 6
+    sa_repo_rate:
+      baseline_value: 3.75
+      baseline_date: '2021-11-18'
+      peak_value: 8.25
+      peak_pct: 120.0
+      trough_value: 3.75
+      trough_pct: 0.0
+      end_value: 8.25
+      end_pct: 120.0
+      amplitude_pct: 120.0
+      days_to_peak: 553
+      days_to_trough: 0
+      n_obs_in_window: 10
+    sa_10y_bond_yield:
+      baseline_value: 9.65
+      baseline_date: '2021-09-30'
+      peak_value: 11.43
+      peak_pct: 18.45
+      trough_value: 9.78
+      trough_pct: 1.35
+      end_value: 10.83
+      end_pct: 12.23
+      amplitude_pct: 18.45
+      days_to_peak: 316
+      days_to_trough: 43
+      n_obs_in_window: 6
+    jse_allshare:
+      baseline_value: 70866.5703
+      baseline_date: '2021-11-18'
+      peak_value: 80791.3594
+      peak_pct: 14.0
+      trough_value: 63263.9414
+      trough_pct: -10.73
+      end_value: 75067.4688
+      end_pct: 5.93
+      amplitude_pct: 14.0
+      days_to_peak: 435
+      days_to_trough: 315
+      n_obs_in_window: 382
+    jse_insurance:
+      baseline_value: 8302.0
+      baseline_date: '2021-11-18'
+      peak_value: 11039.6201
+      peak_pct: 32.98
+      trough_value: 7642.8501
+      trough_pct: -7.94
+      end_value: 8754.3096
+      end_pct: 5.45
+      amplitude_pct: 32.98
+      days_to_peak: 131
+      days_to_trough: 8
+      n_obs_in_window: 382
+    sa_unemployment:
+      baseline_value: 34.9
+      baseline_date: '2021-09-30'
+      peak_value: 35.3
+      peak_pct: 1.15
+      trough_value: 32.7
+      trough_pct: -6.3
+      end_value: 32.9
+      end_pct: -5.73
+      amplitude_pct: -6.3
+      days_to_peak: 43
+      days_to_trough: 408
+      n_obs_in_window: 6
+    sa_fuel_pump_price:
+      baseline_value: 18.93
+      baseline_date: '2021-10-01'
+      peak_value: 26.74
+      peak_pct: 41.26
+      trough_value: 20.07
+      trough_pct: 6.02
+      end_value: 22.41
+      end_pct: 18.38
+      amplitude_pct: 41.26
+      days_to_peak: 225
+      days_to_trough: 44
+      n_obs_in_window: 6
+    sarb_repo:
+      baseline_value: 3.75
+      baseline_date: '2021-11-18'
+      peak_value: 8.25
+      peak_pct: 120.0
+      trough_value: 3.75
+      trough_pct: 0.0
+      end_value: 8.25
+      end_pct: 120.0
+      amplitude_pct: 120.0
+      days_to_peak: 553
+      days_to_trough: 0
+      n_obs_in_window: 10
+    sa_house_price_index:
+      baseline_value: 133.1828
+      baseline_date: '2021-10-31'
+      peak_value: 189.6799
+      peak_pct: 42.42
+      trough_value: 144.6227
+      trough_pct: 8.59
+      end_value: 164.7263
+      end_pct: 23.68
+      amplitude_pct: 42.42
+      days_to_peak: 347
+      days_to_trough: 74
+      n_obs_in_window: 6
+- id: nenegate_2015
+  name: Nene-gate (SA Finance Minister Dismissal)
+  window:
+    start: 2015-12-09
+    end: 2016-03-31
+  rubric_sig:
+    category:
+      regulatory: 0.95
+      credit: 0.7
+      fraud: 0.5
+    entities:
+    - South Africa
+    - National Treasury
+    sentiment: -0.9
+  region_tags:
+  - South Africa
+  sources:
+  - SARB FSR June 2016
+  - Moody's SA credit action December 2015
+  notes: 'Pravin Gordhan replaced Nhlanhla Nene with Des van Rooyen overnight; ZAR
+    plummeted 5%+ before partial recovery when Nhlanhla reinstated days later. Sharpest
+    single-event SA fiscal shock.
+
+    '
+  macro_deltas: {}
+- id: sa_downgrade_junk_2017
+  name: SA Sovereign Downgrade to Junk
+  window:
+    start: 2017-03-30
+    end: 2017-06-30
+  rubric_sig:
+    category:
+      credit: 0.95
+      regulatory: 0.55
+    entities:
+    - South Africa
+    - S&P
+    - Moody's
+    - Fitch
+    sentiment: -0.75
+  region_tags:
+  - South Africa
+  sources:
+  - SARB FSR June 2017
+  - S&P and Fitch rating actions March-April 2017
+  notes: 'S&P and Fitch downgraded SA to sub-investment grade following Pravin Gordhan''s
+    dismissal. ZAR weakened, bond yields spiked, Eskom funding cost rose.
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 52.96
+      baseline_date: '2017-03-30'
+      peak_value: 56.23
+      peak_pct: 6.17
+      trough_value: 44.82
+      trough_pct: -15.37
+      end_value: 47.92
+      end_pct: -9.52
+      amplitude_pct: -15.37
+      days_to_peak: 12
+      days_to_trough: 83
+      n_obs_in_window: 65
+    usd_zar:
+      baseline_value: 13.0408
+      baseline_date: '2017-03-30'
+      peak_value: 13.9137
+      peak_pct: 6.69
+      trough_value: 12.6276
+      trough_pct: -3.17
+      end_value: 12.9865
+      end_pct: -0.42
+      amplitude_pct: 6.69
+      days_to_peak: 12
+      days_to_trough: 77
+      n_obs_in_window: 67
+    jse_allshare:
+      baseline_value: 52261.1797
+      baseline_date: '2017-03-30'
+      peak_value: 54548.9102
+      peak_pct: 4.38
+      trough_value: 50831.8906
+      trough_pct: -2.73
+      end_value: 51611.0117
+      end_pct: -1.24
+      amplitude_pct: 4.38
+      days_to_peak: 54
+      days_to_trough: 77
+      n_obs_in_window: 62
+    jse_insurance:
+      baseline_value: 7602.0098
+      baseline_date: '2017-03-30'
+      peak_value: 7623.27
+      peak_pct: 0.28
+      trough_value: 6820.98
+      trough_pct: -10.27
+      end_value: 7139.6001
+      end_pct: -6.08
+      amplitude_pct: -10.27
+      days_to_peak: 56
+      days_to_trough: 7
+      n_obs_in_window: 62
+- id: kzn_riots_floods_2021
+  name: KZN Civil Unrest + Floods
+  window:
+    start: 2021-07-09
+    end: 2021-09-30
+  rubric_sig:
+    category:
+      operational: 0.7
+      climate: 0.5
+      fraud: 0.3
+    entities:
+    - South Africa
+    sentiment: -0.8
+  region_tags:
+  - South Africa
+  sources:
+  - SARB FSR November 2021
+  - SASRIA claims update Q3 2021
+  notes: 'KZN/Gauteng unrest after Zuma incarceration; logistics disruption; SASRIA
+    insurance losses; reinsurance pricing tightened for SA risks.
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 75.55
+      baseline_date: '2021-07-09'
+      peak_value: 79.53
+      peak_pct: 5.27
+      trough_value: 65.18
+      trough_pct: -13.73
+      end_value: 78.52
+      end_pct: 3.93
+      amplitude_pct: -13.73
+      days_to_peak: 80
+      days_to_trough: 42
+      n_obs_in_window: 59
+    usd_zar:
+      baseline_value: 14.2625
+      baseline_date: '2021-07-09'
+      peak_value: 15.2884
+      peak_pct: 7.19
+      trough_value: 14.1095
+      trough_pct: -1.07
+      end_value: 15.1433
+      end_pct: 6.18
+      amplitude_pct: 7.19
+      days_to_peak: 45
+      days_to_trough: 67
+      n_obs_in_window: 60
+    gpr_index:
+      baseline_value: 102.1
+      baseline_date: '2021-04-30'
+      peak_value: 118.7
+      peak_pct: 16.26
+      trough_value: 99.4
+      trough_pct: -2.64
+      end_value: 118.7
+      end_pct: 16.26
+      amplitude_pct: 16.26
+      days_to_peak: 53
+      days_to_trough: 22
+      n_obs_in_window: 2
+    sa_cpi_yoy:
+      baseline_value: 4.4
+      baseline_date: '2021-04-30'
+      peak_value: 4.6
+      peak_pct: 4.55
+      trough_value: 4.6
+      trough_pct: 4.55
+      end_value: 4.6
+      end_pct: 4.55
+      amplitude_pct: 4.55
+      days_to_peak: 22
+      days_to_trough: 22
+      n_obs_in_window: 1
+    sa_10y_bond_yield:
+      baseline_value: 9.34
+      baseline_date: '2021-06-30'
+      peak_value: 9.65
+      peak_pct: 3.32
+      trough_value: 9.65
+      trough_pct: 3.32
+      end_value: 9.65
+      end_pct: 3.32
+      amplitude_pct: 3.32
+      days_to_peak: 83
+      days_to_trough: 83
+      n_obs_in_window: 1
+    jse_allshare:
+      baseline_value: 66385.5703
+      baseline_date: '2021-07-09'
+      peak_value: 69617.1562
+      peak_pct: 4.87
+      trough_value: 61453.4219
+      trough_pct: -7.43
+      end_value: 64281.7695
+      end_pct: -3.17
+      amplitude_pct: -7.43
+      days_to_peak: 33
+      days_to_trough: 73
+      n_obs_in_window: 58
+    jse_insurance:
+      baseline_value: 7799.3901
+      baseline_date: '2021-07-09'
+      peak_value: 8704.71
+      peak_pct: 11.61
+      trough_value: 7183.7002
+      trough_pct: -7.89
+      end_value: 8658.9697
+      end_pct: 11.02
+      amplitude_pct: 11.61
+      days_to_peak: 53
+      days_to_trough: 10
+      n_obs_in_window: 58
+    sa_unemployment:
+      baseline_value: 34.4
+      baseline_date: '2021-06-30'
+      peak_value: 34.9
+      peak_pct: 1.45
+      trough_value: 34.9
+      trough_pct: 1.45
+      end_value: 34.9
+      end_pct: 1.45
+      amplitude_pct: 1.45
+      days_to_peak: 83
+      days_to_trough: 83
+      n_obs_in_window: 1
+    sa_house_price_index:
+      baseline_value: 111.9177
+      baseline_date: '2021-04-30'
+      peak_value: 132.4076
+      peak_pct: 18.31
+      trough_value: 132.4076
+      trough_pct: 18.31
+      end_value: 132.4076
+      end_pct: 18.31
+      amplitude_pct: 18.31
+      days_to_peak: 22
+      days_to_trough: 22
+      n_obs_in_window: 1
+- id: eskom_stage_6_2022_23
+  name: Eskom Stage 6 Load Shedding
+  window:
+    start: 2022-09-18
+    end: 2023-04-30
+  rubric_sig:
+    category:
+      operational: 0.85
+      climate: 0.2
+    entities:
+    - Eskom
+    - South Africa
+    sentiment: -0.75
+  region_tags:
+  - South Africa
+  sources:
+  - SARB FSR November 2022 / May 2023
+  - Eskom annual report 2023
+  notes: 'Sustained stage 4-6 load shedding for the first time. GDP growth cut materially;
+    ZAR weakened on EM risk + SA-specific downgrade pressure; insurance cyber/operational
+    claims rose.
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 91.35
+      baseline_date: '2022-09-16'
+      peak_value: 98.57
+      peak_pct: 7.9
+      trough_value: 72.97
+      trough_pct: -20.12
+      end_value: 79.54
+      end_pct: -12.93
+      amplitude_pct: -20.12
+      days_to_peak: 47
+      days_to_trough: 180
+      n_obs_in_window: 154
+    usd_zar:
+      baseline_value: 17.564
+      baseline_date: '2022-09-16'
+      peak_value: 18.5608
+      peak_pct: 5.68
+      trough_value: 16.7098
+      trough_pct: -4.86
+      end_value: 18.2689
+      end_pct: 4.01
+      amplitude_pct: 5.68
+      days_to_peak: 173
+      days_to_trough: 117
+      n_obs_in_window: 160
+    gpr_index:
+      baseline_value: 158.2
+      baseline_date: '2022-06-30'
+      peak_value: 142.5
+      peak_pct: -9.92
+      trough_value: 121.3
+      trough_pct: -23.32
+      end_value: 121.3
+      end_pct: -23.32
+      amplitude_pct: -23.32
+      days_to_peak: 12
+      days_to_trough: 194
+      n_obs_in_window: 3
+    global_reins_index:
+      baseline_value: 124.1
+      baseline_date: '2022-07-01'
+      peak_value: 137.5
+      peak_pct: 10.8
+      trough_value: 137.5
+      trough_pct: 10.8
+      end_value: 137.5
+      end_pct: 10.8
+      amplitude_pct: 10.8
+      days_to_peak: 105
+      days_to_trough: 105
+      n_obs_in_window: 1
+    sa_cpi_yoy:
+      baseline_value: 7.8
+      baseline_date: '2022-07-31'
+      peak_value: 7.6
+      peak_pct: -2.56
+      trough_value: 6.8
+      trough_pct: -12.82
+      end_value: 6.8
+      end_pct: -12.82
+      amplitude_pct: -12.82
+      days_to_peak: 43
+      days_to_trough: 224
+      n_obs_in_window: 3
+    sa_repo_rate:
+      baseline_value: 5.5
+      baseline_date: '2022-07-21'
+      peak_value: 7.75
+      peak_pct: 40.91
+      trough_value: 6.25
+      trough_pct: 13.64
+      end_value: 7.75
+      end_pct: 40.91
+      amplitude_pct: 40.91
+      days_to_peak: 193
+      days_to_trough: 4
+      n_obs_in_window: 4
+    sa_10y_bond_yield:
+      baseline_value: 11.1
+      baseline_date: '2022-06-30'
+      peak_value: 11.43
+      peak_pct: 2.97
+      trough_value: 10.42
+      trough_pct: -6.13
+      end_value: 10.83
+      end_pct: -2.43
+      amplitude_pct: -6.13
+      days_to_peak: 12
+      days_to_trough: 104
+      n_obs_in_window: 3
+    jse_allshare:
+      baseline_value: 66584.3438
+      baseline_date: '2022-09-16'
+      peak_value: 80791.3594
+      peak_pct: 21.34
+      trough_value: 63263.9414
+      trough_pct: -4.99
+      end_value: 78218.3672
+      end_pct: 17.47
+      amplitude_pct: 21.34
+      days_to_peak: 131
+      days_to_trough: 11
+      n_obs_in_window: 152
+    jse_insurance:
+      baseline_value: 9079.1797
+      baseline_date: '2022-09-16'
+      peak_value: 10534.7598
+      peak_pct: 16.03
+      trough_value: 8670.6699
+      trough_pct: -4.5
+      end_value: 9600.0898
+      end_pct: 5.74
+      amplitude_pct: 16.03
+      days_to_peak: 158
+      days_to_trough: 11
+      n_obs_in_window: 152
+    sa_unemployment:
+      baseline_value: 33.9
+      baseline_date: '2022-06-30'
+      peak_value: 32.9
+      peak_pct: -2.95
+      trough_value: 32.7
+      trough_pct: -3.54
+      end_value: 32.9
+      end_pct: -2.95
+      amplitude_pct: -3.54
+      days_to_peak: 12
+      days_to_trough: 104
+      n_obs_in_window: 3
+    sa_fuel_pump_price:
+      baseline_value: 26.74
+      baseline_date: '2022-07-01'
+      peak_value: 23.2
+      peak_pct: -13.24
+      trough_value: 21.4
+      trough_pct: -19.97
+      end_value: 22.41
+      end_pct: -16.19
+      amplitude_pct: -19.97
+      days_to_peak: 13
+      days_to_trough: 105
+      n_obs_in_window: 3
+    sarb_repo:
+      baseline_value: 5.5
+      baseline_date: '2022-07-21'
+      peak_value: 7.75
+      peak_pct: 40.91
+      trough_value: 6.25
+      trough_pct: 13.64
+      end_value: 7.75
+      end_pct: 40.91
+      amplitude_pct: 40.91
+      days_to_peak: 193
+      days_to_trough: 4
+      n_obs_in_window: 4
+    sa_house_price_index:
+      baseline_value: 180.4564
+      baseline_date: '2022-07-31'
+      peak_value: 189.6799
+      peak_pct: 5.11
+      trough_value: 164.7263
+      trough_pct: -8.72
+      end_value: 164.7263
+      end_pct: -8.72
+      amplitude_pct: -8.72
+      days_to_peak: 43
+      days_to_trough: 224
+      n_obs_in_window: 3
+- id: suez_ever_given_2021
+  name: Suez Canal Ever Given Grounding
+  window:
+    start: 2021-03-23
+    end: 2021-04-30
+  rubric_sig:
+    category:
+      operational: 0.85
+    entities:
+    - Egypt
+    - global shipping
+    sentiment: -0.5
+  region_tags:
+  - Egypt
+  - Global
+  sources:
+  - IMF World Economic Outlook April 2021
+  - Drewry container rate index
+  notes: '6-day Suez Canal blockage; brief container freight spike; brent ticked up
+    before reversing. Limited durable macro impact but useful as a "near-term supply
+    chain glitch" analog.
+
+    '
+  macro_deltas:
+    brent_crude:
+      baseline_value: 60.79
+      baseline_date: '2021-03-23'
+      peak_value: 68.56
+      peak_pct: 12.78
+      trough_value: 60.79
+      trough_pct: 0.0
+      end_value: 67.25
+      end_pct: 10.63
+      amplitude_pct: 12.78
+      days_to_peak: 37
+      days_to_trough: 0
+      n_obs_in_window: 28
+    usd_zar:
+      baseline_value: 14.7025
+      baseline_date: '2021-03-23'
+      peak_value: 14.9957
+      peak_pct: 1.99
+      trough_value: 14.1434
+      trough_pct: -3.8
+      end_value: 14.2818
+      end_pct: -2.86
+      amplitude_pct: -3.8
+      days_to_peak: 3
+      days_to_trough: 24
+      n_obs_in_window: 29
+    gpr_index:
+      baseline_value: 98.6
+      baseline_date: '2021-01-31'
+      peak_value: 102.1
+      peak_pct: 3.55
+      trough_value: 102.1
+      trough_pct: 3.55
+      end_value: 102.1
+      end_pct: 3.55
+      amplitude_pct: 3.55
+      days_to_peak: 38
+      days_to_trough: 38
+      n_obs_in_window: 1
+    sa_cpi_yoy:
+      baseline_value: 3.2
+      baseline_date: '2021-01-31'
+      peak_value: 4.4
+      peak_pct: 37.5
+      trough_value: 4.4
+      trough_pct: 37.5
+      end_value: 4.4
+      end_pct: 37.5
+      amplitude_pct: 37.5
+      days_to_peak: 38
+      days_to_trough: 38
+      n_obs_in_window: 1
+    sa_10y_bond_yield:
+      baseline_value: 8.84
+      baseline_date: '2020-12-31'
+      peak_value: 9.42
+      peak_pct: 6.56
+      trough_value: 9.42
+      trough_pct: 6.56
+      end_value: 9.42
+      end_pct: 6.56
+      amplitude_pct: 6.56
+      days_to_peak: 8
+      days_to_trough: 8
+      n_obs_in_window: 1
+    jse_allshare:
+      baseline_value: 65318.5195
+      baseline_date: '2021-03-23'
+      peak_value: 68698.7812
+      peak_pct: 5.18
+      trough_value: 64783.6211
+      trough_pct: -0.82
+      end_value: 66937.0
+      end_pct: 2.48
+      amplitude_pct: 5.18
+      days_to_peak: 24
+      days_to_trough: 2
+      n_obs_in_window: 26
+    jse_insurance:
+      baseline_value: 6724.1602
+      baseline_date: '2021-03-23'
+      peak_value: 7272.0698
+      peak_pct: 8.15
+      trough_value: 6715.9902
+      trough_pct: -0.12
+      end_value: 7048.79
+      end_pct: 4.83
+      amplitude_pct: 8.15
+      days_to_peak: 37
+      days_to_trough: 2
+      n_obs_in_window: 26
+    sa_unemployment:
+      baseline_value: 32.5
+      baseline_date: '2020-12-31'
+      peak_value: 32.6
+      peak_pct: 0.31
+      trough_value: 32.6
+      trough_pct: 0.31
+      end_value: 32.6
+      end_pct: 0.31
+      amplitude_pct: 0.31
+      days_to_peak: 8
+      days_to_trough: 8
+      n_obs_in_window: 1
+    sa_fuel_pump_price:
+      baseline_value: 15.3
+      baseline_date: '2021-01-01'
+      peak_value: 17.07
+      peak_pct: 11.57
+      trough_value: 17.07
+      trough_pct: 11.57
+      end_value: 17.07
+      end_pct: 11.57
+      amplitude_pct: 11.57
+      days_to_peak: 9
+      days_to_trough: 9
+      n_obs_in_window: 1
+    sa_house_price_index:
+      baseline_value: 102.9687
+      baseline_date: '2021-01-31'
+      peak_value: 111.9177
+      peak_pct: 8.69
+      trough_value: 111.9177
+      trough_pct: 8.69
+      end_value: 111.9177
+      end_pct: 8.69
+      amplitude_pct: 8.69
+      days_to_peak: 38
+      days_to_trough: 38
+      n_obs_in_window: 1

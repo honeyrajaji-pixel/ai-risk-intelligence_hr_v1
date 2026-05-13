@@ -1,0 +1,380 @@
+# Prism — structural sensitivity model.
+#
+# Maps the cluster's 6-factor severity rubric + entity set into a signed
+# per-driver projection (%). The output is the *structural* layer in the
+# hybrid Prism design — it answers "given what this cluster IS, which
+# macro drivers should move and by how much, based on first principles".
+#
+# Per driver, each rubric component has:
+#   weight  — fraction of the driver's structural signal coming from this
+#             component. Weights across components for a driver sum to ~1.0
+#             (the residual goes to entity triggers below).
+#   sign    — +1 (component value INCREASES the driver), -1 (DECREASES),
+#             or "context" (sign decided by category/entity lookups below).
+#   formula — optional. Default: contribution = (component_value/10) ×
+#             weight × sign. Override with explicit formula for sentiment
+#             (which is itself signed).
+#
+# Per driver, `entity_triggers` lists named entities that, when present
+# in the cluster, deliver a fixed signed contribution scaled by their
+# match weight. Triggers stack additively but are capped at `entity_max`.
+#
+# Per driver, `category_signs` overrides the "context" sign on the
+# category component — different cluster categories push some drivers
+# in opposite directions.
+#
+# `magnitude_scale` translates the unitless raw score (~[-1, +1]) into a
+# % delta. Calibrated per driver from historical observed volatility:
+#   brent_crude:        max plausible 3-month structural move ±30%
+#   usd_zar:            max plausible 3-month structural move ±20%
+#   gpr_index:          max plausible 3-month structural move ±50%
+#   sarb_repo:          max plausible 3-month structural move ±2.0pp (absolute, see notes)
+#   sa_house_price_index: max plausible 3-month structural move ±10%
+#   global_reins_index: max plausible 3-month structural move ±15%
+#   sa_unemployment:    max plausible 3-month structural move ±1.5pp (absolute, see notes)
+
+defaults:
+  alpha_structural_vs_analog: 0.5   # blend weight (1.0 = pure structural, 0.0 = pure analog)
+  entity_max: 0.4                    # cap on entity-trigger contribution to avoid dominating
+  min_components_required: 3         # need at least N rubric factors to attempt structural reasoning
+  # ── Phase A — analog dampening ────────────────────────────────────
+  # The analog layer used to massively dominate the blend because a
+  # single Lehman / Russia-Ukraine event with +90-120% GPR moves would
+  # propagate into ANY South African cluster. These knobs put a ceiling
+  # on individual analog contributions and require category alignment
+  # before an event counts as a "strong" match.
+  analog_category_gate: 0.25         # below this, observed_pct is multiplied by (cat_sim/0.25) so misaligned analogs fade
+  analog_strong_requires_category: true  # an analog must also have cat_sim >= 0.25 to count toward n_strong
+
+drivers:
+
+  # ── Brent Crude ────────────────────────────────────────────────────
+  brent_crude:
+    magnitude_scale: 0.30
+    analog_cap: 40                  # cap single-analog observed_pct at ±40%
+    components:
+      category:
+        weight: 0.20
+        sign: context
+      entities:
+        weight: 0.25
+        sign: context
+      sentiment:
+        weight: 0.15
+        sign: -1              # negative sentiment in supply context ↑ price; flipped via formula below
+        formula: "negative_sentiment_pushes_up"
+      source:
+        weight: 0.05
+        sign: +1              # high-quality sources amplify confidence; doesn't change direction
+      geo:
+        weight: 0.10
+        sign: context
+      time:
+        weight: 0.05
+        sign: +1              # fresher news → larger projection
+    category_signs:
+      operational:  +1        # supply chain disruption ↑
+      climate:      +1        # refinery / hurricane outages ↑
+      market:        0        # depends on demand vs supply framing
+      regulatory:   +1        # sanctions / OPEC actions ↑
+      credit:        0
+      cyber:        +1        # pipeline attacks ↑
+      fraud:         0
+      model:         0
+    geo_signs:
+      "Middle East":  +1
+      "Russia":       +1
+      "Iran":         +1
+      "Saudi Arabia": +1
+      "Venezuela":    +1
+      "United States": 0      # producer; mixed signal
+    entity_triggers:
+      - { match: ["OPEC", "OPEC+", "Saudi Aramco"], sign: +1, weight: 0.15, rationale: "Production policy" }
+      - { match: ["Iran", "Strait of Hormuz"],       sign: +1, weight: 0.12, rationale: "Choke point / sanctions" }
+      - { match: ["Russia"],                         sign: +1, weight: 0.10, rationale: "Largest non-OPEC exporter" }
+      - { match: ["Venezuela", "Libya", "Iraq"],     sign: +1, weight: 0.08, rationale: "Constrained supply" }
+      - { match: ["ExxonMobil", "Shell", "BP", "Chevron", "TotalEnergies"], sign: +1, weight: 0.05, rationale: "Major-producer operations" }
+      - { match: ["EIA", "US shale"],                sign: -1, weight: 0.05, rationale: "US supply growth bearish" }
+
+  # ── USD/ZAR (rising = ZAR weakening) ───────────────────────────────
+  usd_zar:
+    magnitude_scale: 0.20
+    analog_cap: 25                  # cap single-analog observed_pct at ±25%
+    components:
+      category:
+        weight: 0.20
+        sign: context
+      entities:
+        weight: 0.25
+        sign: context
+      sentiment:
+        weight: 0.20
+        sign: -1
+        formula: "negative_sentiment_pushes_up"
+      source:
+        weight: 0.05
+        sign: +1
+      geo:
+        weight: 0.20         # SA-specific geography matters a lot
+        sign: context
+      time:
+        weight: 0.05
+        sign: +1
+    category_signs:
+      operational:  +1
+      climate:       0
+      market:       +1       # EM risk-off ↑ USD/ZAR
+      regulatory:   +1       # SA fiscal / sovereign credit concerns ↑
+      credit:       +1       # SA credit downgrades ↑
+      cyber:         0
+      fraud:        +1       # high-profile fraud / governance ↑
+      model:         0
+    geo_signs:
+      "South Africa":  +1    # SA-specific news on weakness ↑
+      "Emerging Markets": +1
+      "United States": +1    # Fed tightening ↑
+      "China":         0
+    entity_triggers:
+      - { match: ["SARB"],                                 sign: -1, weight: 0.08, rationale: "Hawkish SARB ↓ USD/ZAR (ZAR stronger)" }
+      - { match: ["National Treasury", "Finance Minister"], sign: +1, weight: 0.10, rationale: "SA fiscal credibility events" }
+      - { match: ["Moody's", "S&P", "Fitch"],              sign: +1, weight: 0.12, rationale: "Rating actions on SA sovereign" }
+      - { match: ["Eskom"],                                sign: +1, weight: 0.08, rationale: "SOE distress ↑ risk premium" }
+      - { match: ["Federal Reserve"],                      sign: +1, weight: 0.08, rationale: "Fed tightening pulls USD up" }
+
+  # ── Geopolitical Risk Index ────────────────────────────────────────
+  gpr_index:
+    magnitude_scale: 0.50
+    # GPR is the worst offender — Lehman, Russia-Ukraine, COVID all had
+    # 90-120% moves, and those propagate into clusters that have nothing
+    # to do with geopolitics. The cap keeps a single analog from owning
+    # the blend, and the category gate kills most of the leakage anyway.
+    analog_cap: 60                  # cap single-analog observed_pct at ±60%
+    components:
+      category:
+        weight: 0.25
+        sign: context
+      entities:
+        weight: 0.30
+        sign: context
+      sentiment:
+        weight: 0.15
+        sign: -1
+        formula: "negative_sentiment_pushes_up"
+      source:
+        weight: 0.05
+        sign: +1
+      geo:
+        weight: 0.15
+        sign: context
+      time:
+        weight: 0.10
+        sign: +1
+    category_signs:
+      operational:  +1
+      climate:       0
+      market:        0
+      regulatory:   +1       # sanctions / trade restrictions ↑
+      credit:        0
+      cyber:        +1       # state-sponsored cyber ↑
+      fraud:         0
+      model:         0
+    geo_signs:
+      "Russia":       +1
+      "China":        +1
+      "Iran":         +1
+      "North Korea":  +1
+      "Ukraine":      +1
+      "Israel":       +1
+      "Taiwan":       +1
+    entity_triggers:
+      - { match: ["NATO"],                          sign: +1, weight: 0.10, rationale: "Bloc-level tensions" }
+      - { match: ["Russia", "Ukraine"],             sign: +1, weight: 0.12, rationale: "Active conflict" }
+      - { match: ["Iran", "Israel"],                sign: +1, weight: 0.12, rationale: "Middle East flashpoint" }
+      - { match: ["China", "Taiwan"],               sign: +1, weight: 0.10, rationale: "Cross-strait tensions" }
+      - { match: ["North Korea"],                   sign: +1, weight: 0.08, rationale: "DPRK provocations" }
+      - { match: ["OFAC", "sanctions"],             sign: +1, weight: 0.06, rationale: "Sanctions escalation" }
+
+  # ── SARB Repo (basis points absolute) ──────────────────────────────
+  # Note: magnitude_scale here is in PERCENTAGE POINTS not %, because
+  # repo is a rate. Max ±2pp swing on a single-cluster structural
+  # projection (extreme — most clusters project <0.5pp).
+  sarb_repo:
+    magnitude_scale: 2.0      # pp not %
+    analog_cap: 3.0           # ±3pp ceiling on single-analog observed
+    is_absolute_pp: true
+    components:
+      category:
+        weight: 0.25
+        sign: context
+      entities:
+        weight: 0.25
+        sign: context
+      sentiment:
+        weight: 0.10
+        sign: -1
+        formula: "negative_sentiment_pushes_up"
+      source:
+        weight: 0.05
+        sign: +1
+      geo:
+        weight: 0.20         # SA-specific
+        sign: context
+      time:
+        weight: 0.15         # MPC is sensitive to recent data
+        sign: +1
+    category_signs:
+      operational:   0
+      climate:       0
+      market:       +1       # CPI / FX pressure → hikes
+      regulatory:    0       # SARB itself is the regulator; depends on direction
+      credit:       +1       # banking stress → hikes (or cuts if liquidity)
+      cyber:         0
+      fraud:         0
+      model:         0
+    geo_signs:
+      "South Africa":  +1
+      "United States": +1    # Fed actions feed through
+    entity_triggers:
+      - { match: ["SARB", "Lesetja Kganyago", "MPC"],      sign: +1, weight: 0.10, rationale: "SARB hawkish stance" }
+      - { match: ["inflation", "CPI"],                     sign: +1, weight: 0.08, rationale: "CPI overshoot ↑ rates" }
+      - { match: ["Federal Reserve"],                      sign: +1, weight: 0.06, rationale: "Fed hikes flow through to EM" }
+      - { match: ["National Treasury"],                    sign: 0,  weight: 0.0,  rationale: "Fiscal posture — ambiguous" }
+
+  # ── SA House Price Index ───────────────────────────────────────────
+  sa_house_price_index:
+    magnitude_scale: 0.10
+    analog_cap: 15                  # cap single-analog observed_pct at ±15%
+    components:
+      category:
+        weight: 0.20
+        sign: context
+      entities:
+        weight: 0.20
+        sign: context
+      sentiment:
+        weight: 0.15
+        sign: +1             # positive sentiment ↑ housing demand
+      source:
+        weight: 0.05
+        sign: +1
+      geo:
+        weight: 0.30         # very SA-local
+        sign: context
+      time:
+        weight: 0.10
+        sign: +1
+    category_signs:
+      operational:   0
+      climate:      -1       # SA climate events ↓ housing (insurance pricing, displacement)
+      market:        0
+      regulatory:   -1       # higher rates / lending restrictions ↓
+      credit:       -1       # credit tightening ↓
+      cyber:         0
+      fraud:         0
+      model:         0
+    geo_signs:
+      "South Africa":  +1
+    entity_triggers:
+      - { match: ["SARB"],          sign: -1, weight: 0.10, rationale: "Rate hikes ↓ housing demand" }
+      - { match: ["Eskom"],          sign: -1, weight: 0.05, rationale: "Power crisis dampens housing investment" }
+      - { match: ["unemployment"],   sign: -1, weight: 0.08, rationale: "Labour market weakness ↓ demand" }
+
+  # ── Global Reinsurance Pricing Index ───────────────────────────────
+  global_reins_index:
+    magnitude_scale: 0.15
+    analog_cap: 22                  # cap single-analog observed_pct at ±22%
+    components:
+      category:
+        weight: 0.30
+        sign: context
+      entities:
+        weight: 0.20
+        sign: context
+      sentiment:
+        weight: 0.10
+        sign: -1
+        formula: "negative_sentiment_pushes_up"
+      source:
+        weight: 0.05
+        sign: +1
+      geo:
+        weight: 0.15
+        sign: context
+      time:
+        weight: 0.20         # post-cat-event period is highly time-sensitive
+        sign: +1
+    category_signs:
+      operational:  +1       # cyber / terrorism losses ↑ reins demand
+      climate:      +2       # cat events ↑↑ rates (double-weighted)
+      market:        0
+      regulatory:    0
+      credit:        0
+      cyber:        +1
+      fraud:         0
+      model:         0
+    geo_signs:
+      "Global":        +1
+      "North America": +1    # US cat exposure dominates global reins pricing
+      "Caribbean":     +1
+    entity_triggers:
+      - { match: ["Munich Re", "Swiss Re"],         sign: +1, weight: 0.08, rationale: "Major reinsurer stress signals" }
+      - { match: ["Lloyd's of London"],             sign: +1, weight: 0.06, rationale: "Lloyd's market pricing benchmark" }
+      - { match: ["Guy Carpenter", "Aon"],          sign: +1, weight: 0.05, rationale: "Broker reports flag tightening" }
+      - { match: ["hurricane", "typhoon", "earthquake", "wildfire"], sign: +1, weight: 0.10, rationale: "Major cat events ↑ rates" }
+
+  # ── SA Unemployment Rate (percentage points absolute) ──────────────
+  # Note: like sarb_repo, sa_unemployment is a rate measured in % and
+  # the simulator treats deltas as additive percentage POINTS. A 1.5pp
+  # structural projection means "unemployment rises by 1.5pp over the
+  # next 3 months" — large but plausible during a sharp credit-cycle
+  # turn (e.g. 2008–09 SA went +2.6pp in 4 quarters; COVID Q2 2020
+  # went +2.9pp in one quarter).
+  #
+  # Sign convention: POSITIVE contribution = unemployment RISES (bad).
+  # Tighter monetary policy, credit stress, and contractionary fiscal
+  # shocks all push the rate UP. Climate/operational shocks affecting
+  # large SA employers (mines, manufacturing) also push UP.
+  sa_unemployment:
+    magnitude_scale: 1.5      # pp not %
+    analog_cap: 2.5           # ±2.5pp ceiling on single-analog observed
+    is_absolute_pp: true
+    components:
+      category:
+        weight: 0.25
+        sign: context
+      entities:
+        weight: 0.20
+        sign: context
+      sentiment:
+        weight: 0.15
+        sign: -1             # negative sentiment in growth context ↑ unemployment
+        formula: "negative_sentiment_pushes_up"
+      source:
+        weight: 0.05
+        sign: +1
+      geo:
+        weight: 0.25         # very SA-local
+        sign: context
+      time:
+        weight: 0.10         # labour market is slow-moving — fresh signals matter
+        sign: +1
+    category_signs:
+      operational:  +1       # large-employer outages / strikes ↑
+      climate:      +1       # SA agri/mining climate shocks ↑
+      market:       +1       # demand shocks / recessions ↑
+      regulatory:   +1       # SARB tightening cycle ↑ (with a lag)
+      credit:       +1       # credit tightening → SME stress → ↑
+      cyber:         0
+      fraud:         0       # corporate fraud has marginal aggregate effect
+      model:         0
+    geo_signs:
+      "South Africa":  +1
+      "Emerging Markets": +1
+      "China":          +1   # SA commodity exporter — China demand matters
+    entity_triggers:
+      - { match: ["SARB", "Lesetja Kganyago", "MPC"], sign: +1, weight: 0.06, rationale: "Hawkish SARB tightens jobs with a lag" }
+      - { match: ["Eskom"],                            sign: +1, weight: 0.08, rationale: "Power crisis throttles industrial employment" }
+      - { match: ["Transnet"],                         sign: +1, weight: 0.06, rationale: "Logistics breakdown hits mining/manufacturing jobs" }
+      - { match: ["National Treasury", "Finance Minister"], sign: +1, weight: 0.05, rationale: "Fiscal contraction / public-sector freeze ↑" }
+      - { match: ["mining", "manufacturing"],          sign: +1, weight: 0.05, rationale: "Sector-specific stress ↑ joblessness" }
+      - { match: ["Stats SA", "QLFS"],                 sign: 0,  weight: 0.0,  rationale: "Data source — direction depends on framing" }

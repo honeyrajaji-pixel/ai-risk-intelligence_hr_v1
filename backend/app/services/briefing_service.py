@@ -15,6 +15,7 @@ from app.services.region_filter import apply_region_filter
 from app.services.macro.implications import (
     CATEGORY_TO_DOMAIN,
     cluster_is_sa_relevant,
+    enrich_implications_with_quant_layers,
     generate_implications,
 )
 
@@ -73,6 +74,21 @@ def _enrich_clusters_with_implications(
                 )
                 continue
             if block:
+                # Phase 2 — augment with quantitative layers (structural +
+                # analog + blend + confidence + LLM narrative). The legacy
+                # direction/magnitude/rationale fields are preserved so
+                # older readers keep working unchanged.
+                try:
+                    block = enrich_implications_with_quant_layers(
+                        block, cluster, alpha=0.5, include_narrative=True,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "prism_quant_enrich_block_failed",
+                        cluster_title=cluster.get("title"),
+                        vertical=vertical,
+                        error=str(exc),
+                    )
                 drivers_by_vertical[vertical] = block
 
         if not drivers_by_vertical:
@@ -234,15 +250,186 @@ def generate_intelligence_brief(db: Session, region: str | None = None, domain: 
 
 # ── Clustering ────────────────────────────────────────────────────
 
-def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
-    """Cluster risks by shared entities with adaptive thresholds.
+# Components emitted by the severity rubric. Order kept stable so the UI
+# can render the breakdown in a consistent order across clusters.
+_RUBRIC_COMPONENTS: tuple[str, ...] = (
+    "category", "entities", "sentiment", "source", "geo", "time",
+)
 
-    For large datasets (50+ risks): strict — 3+ shared entities or 2+ with same category
-    For medium datasets (10-50): moderate — 2+ shared entities or 1+ with same category
-    For small datasets (<10): loose — 1+ shared entity or same category, include singles
 
-    Max 15 clusters returned, sorted by max severity.
+def _aggregate_cluster_rubric(cluster_risks: list[RiskItem]) -> dict:
+    """Aggregate per-factor rubric data across a cluster's member risks.
+
+    Each risk's `severity_breakdown_json` (Phase 1 severity rubric) holds
+    a per-factor score + rationale + source. We roll them up so the
+    cluster card can show:
+
+        category : {avg: 7.2, dominant: "operational",
+                    top_contributors: [risk_id_a, risk_id_b]}
+        entities : {avg: 8.4, anchor_entities: ["Russia","Ukraine"], ...}
+        ...
+
+    Returns an empty dict when no member risk has a rubric breakdown
+    persisted (legacy data) so the UI can gracefully skip the section.
     """
+    breakdowns: list[tuple[str, dict]] = []
+    for cr in cluster_risks:
+        b = getattr(cr, "severity_breakdown_json", None)
+        if isinstance(b, dict) and b.get("components"):
+            breakdowns.append((str(cr.id), b))
+    if not breakdowns:
+        return {}
+
+    out: dict[str, dict] = {}
+    for comp in _RUBRIC_COMPONENTS:
+        per_risk: list[tuple[str, float, str]] = []  # (risk_id, score, source)
+        for risk_id, b in breakdowns:
+            entry = (b.get("components") or {}).get(comp)
+            if isinstance(entry, dict) and "score" in entry:
+                per_risk.append((
+                    risk_id,
+                    float(entry["score"]),
+                    str(entry.get("source", "")),
+                ))
+        if not per_risk:
+            continue
+
+        scores = [s for _, s, _ in per_risk]
+        avg = round(sum(scores) / len(scores), 2)
+        # Top contributors = the 2 risks with the highest per-factor score.
+        per_risk.sort(key=lambda t: t[1], reverse=True)
+        top_contributors = [rid for rid, _, _ in per_risk[:2]]
+
+        out[comp] = {
+            "avg": avg,
+            "n": len(per_risk),
+            "top_contributors": top_contributors,
+            "source_mix": dict(Counter(s for _, _, s in per_risk).most_common(3)),
+        }
+
+    # Freshness adjustment + final-band summary surfaced at the top of
+    # the breakdown so the UI doesn't have to re-aggregate.
+    freshness_adjs = [
+        float(b.get("freshness_adj", 0.0))
+        for _, b in breakdowns
+        if isinstance(b.get("freshness_adj"), (int, float))
+    ]
+    final_scores = [
+        float(b.get("final_score", 0.0))
+        for _, b in breakdowns
+        if isinstance(b.get("final_score"), (int, float))
+    ]
+    out["_summary"] = {
+        "freshness_adj_avg": round(sum(freshness_adjs) / len(freshness_adjs), 2)
+        if freshness_adjs else 0.0,
+        "final_score_avg": round(sum(final_scores) / len(final_scores), 2)
+        if final_scores else 0.0,
+        "n_with_breakdown": len(breakdowns),
+        "n_total": len(cluster_risks),
+    }
+    return out
+
+
+def _llm_cluster_summary(
+    cluster_risks: list[RiskItem],
+    primary_category: str,
+    top_entities: list[str],
+    top_regions: list[str],
+    severity_trend: str,
+    fallback_title: str,
+) -> tuple[str, str]:
+    """Generate a theme_title (~6-10 words) + description (2-3 sentences)
+    via the LLM. Falls back to (fallback_title, "") if the call fails.
+
+    The LLM sees: top-5 risk titles by severity, primary category,
+    top entities, top regions, severity trend. It does NOT see the
+    severity breakdowns (kept separate so the title isn't biased by
+    rubric scores). Cost is ~$0.0005/cluster on call_llm_complex,
+    cached by caller because clusters are persisted in the brief blob.
+    """
+    try:
+        from app.agents.llm import call_llm_complex
+    except Exception as exc:
+        logger.warning("llm_import_failed", exc_info=exc)
+        return fallback_title, ""
+
+    # Pull the top-5 constituent risk titles by severity for context.
+    top_5 = sorted(cluster_risks, key=lambda r: r.severity, reverse=True)[:5]
+    risk_titles_block = "\n".join(
+        f"  - [sev={r.severity}] {r.title or ''}" for r in top_5
+    )
+
+    prompt = f"""You are summarising a cluster of related risk-news items
+for a CRO dashboard.
+
+You will return a JSON object with two fields:
+- "theme_title": 6 to 10 words. Name the underlying THEME, not the most
+  recent headline. Avoid event-specific verbs ("launches", "warns",
+  "announces"); favour the noun phrase that names the structural issue
+  ("Russia-Ukraine power infrastructure attacks", "Eskom grid
+  reliability deterioration", "EM sovereign downgrade pressure").
+  No quotation marks, no period at the end.
+- "description": 2 to 3 sentences. Explain what links these risks,
+  why the cluster matters, and what to watch. Plain prose, no bullets,
+  no markdown.
+
+Cluster metadata:
+  - Primary category: {primary_category}
+  - Top entities: {", ".join(top_entities) or "(none)"}
+  - Top regions: {", ".join(top_regions) or "(none)"}
+  - Severity trend: {severity_trend}
+  - Member risk count: {len(cluster_risks)}
+
+Top member risk titles (highest severity first):
+{risk_titles_block}
+
+Return ONLY the JSON object, nothing else."""
+
+    try:
+        # call_llm_complex returns the auto-parsed JSON dict directly
+        # (or {"error": ..., "raw": ...} on parse failure).
+        parsed = call_llm_complex(prompt)
+        if not isinstance(parsed, dict) or "error" in parsed:
+            logger.warning("llm_cluster_summary_failed", parsed=parsed)
+            return fallback_title, ""
+        theme = str(parsed.get("theme_title") or "").strip()
+        desc = str(parsed.get("description") or "").strip()
+        # Sanity guards so a misbehaving LLM doesn't produce garbage
+        if 5 <= len(theme.split()) <= 14 and len(desc) >= 30:
+            return theme, desc
+        logger.warning(
+            "llm_cluster_summary_invalid_shape",
+            theme_words=len(theme.split()),
+            desc_len=len(desc),
+        )
+    except Exception as exc:
+        logger.warning("llm_cluster_summary_failed", error=str(exc))
+
+    return fallback_title, ""
+
+
+def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
+    """Cluster risks by shared (canonicalised) entities with adaptive thresholds.
+
+    Improvements layered on top of the original entity-overlap rule:
+      • Phase 1.3 — entity names are canonicalised via entity_normalizer
+        before comparison ("Russian Federation" / "Kremlin" → "Russia")
+      • Phase 1.5 — temporal coherence: pairing risks more than 21 days
+        apart requires one extra shared entity, so stale signals don't get
+        absorbed into fresh clusters
+      • Phase 1.4 — per-member fit_score (shared / union with cluster
+        centroid entities) so the UI can show how strong each risk's
+        membership is
+
+    Thresholds adapt to dataset size:
+      large (50+):     3+ shared (or 2+ same-category)
+      medium (10-49):  2+ shared (or 1+ same-category)
+      small (<10):     1+ shared (or same category alone)
+
+    Max 15 clusters returned, sorted by (max_severity, risk_count).
+    """
+    from app.services.entity_normalizer import canonicals
+
     clusters = []
     assigned: set[str] = set()
     total = len(risks)
@@ -261,11 +448,19 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
         min_shared_with_cat = 0  # same category alone is enough
         min_cluster_size = 1     # allow single-risk clusters for small datasets
 
-    # Build entity index
+    # Phase 1.5 — temporal coherence threshold. Pairing risks separated
+    # by more than this many days requires one EXTRA shared entity than
+    # the dataset-size thresholds above. Keeps month-old news from being
+    # absorbed into a fresh cluster on a thin entity match.
+    TEMPORAL_GAP_DAYS = 21
+
+    # Phase 1.3 — build the entity index with canonicalised names. Same
+    # alias (e.g. "Russian Federation" + "Kremlin") collapses to the
+    # canonical "Russia" so entity-overlap thresholds bite correctly.
     risk_entity_map: dict[str, set[str]] = {}
     for risk in risks:
-        entities = {e["name"].lower() for e in (risk.entities_json or []) if isinstance(e, dict)}
-        risk_entity_map[str(risk.id)] = entities
+        raw_names = [e.get("name") for e in (risk.entities_json or []) if isinstance(e, dict)]
+        risk_entity_map[str(risk.id)] = canonicals(raw_names)
 
     for i, risk in enumerate(risks):
         rid = str(risk.id)
@@ -274,7 +469,7 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
 
         cluster_risks = [risk]
         assigned.add(rid)
-        my_entities = risk_entity_map.get(rid, set())
+        my_entities = set(risk_entity_map.get(rid, set()))
 
         for j, other in enumerate(risks):
             oid = str(other.id)
@@ -286,8 +481,18 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
             shared_count = len(shared)
 
             same_category = risk.category == other.category
-            if (shared_count >= min_shared_strict or
-                    (shared_count >= min_shared_with_cat and same_category)):
+
+            # Phase 1.5 — temporal penalty. If the seed risk and candidate
+            # are more than TEMPORAL_GAP_DAYS apart, require one extra
+            # shared entity for both strict and same-category paths.
+            penalty = 0
+            if risk.created_at and other.created_at:
+                gap_days = abs((other.created_at - risk.created_at).days)
+                if gap_days > TEMPORAL_GAP_DAYS:
+                    penalty = 1
+
+            if (shared_count >= (min_shared_strict + penalty) or
+                    (shared_count >= (min_shared_with_cat + penalty) and same_category)):
                 cluster_risks.append(other)
                 assigned.add(oid)
                 my_entities = my_entities | other_entities
@@ -297,7 +502,8 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
             continue
 
         # Build cluster metadata
-        all_entities: set[str] = set()
+        all_entities: set[str] = set()           # canonical names
+        all_entities_raw: set[str] = set()       # original (for legacy callers)
         all_regions: set[str] = set()
         severities = []
         categories = Counter()
@@ -305,9 +511,9 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
         latest = None
 
         for cr in cluster_risks:
-            for e in (cr.entities_json or []):
-                if isinstance(e, dict):
-                    all_entities.add(e["name"])
+            raw_names = [e.get("name") for e in (cr.entities_json or []) if isinstance(e, dict)]
+            all_entities_raw.update(n for n in raw_names if n)
+            all_entities.update(canonicals(raw_names))
             for r in (cr.regions_json or []):
                 all_regions.add(r)
             severities.append(cr.severity)
@@ -323,6 +529,30 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
         max_sev = max(severities)
         avg_sev = round(sum(severities) / len(severities), 1)
         primary_category = categories.most_common(1)[0][0]
+
+        # Phase 1.4 — per-member fit_score: Jaccard similarity between
+        # each member's entities and the cluster centroid (the union of
+        # all cluster entities). 1.0 = entities are entirely a subset of
+        # the cluster; lower = peripheral fit. Surfaces as a "strong /
+        # moderate / weak fit" badge in the UI so users can see which
+        # risks are core to the cluster vs incidentally sharing entities.
+        fit_scores: dict[str, float] = {}
+        centroid = all_entities
+        for cr in cluster_risks:
+            member_ents = risk_entity_map.get(str(cr.id), set())
+            if not member_ents or not centroid:
+                fit_scores[str(cr.id)] = 0.0
+                continue
+            inter = len(member_ents & centroid)
+            union = len(member_ents | centroid)
+            fit_scores[str(cr.id)] = round(inter / union, 3) if union > 0 else 0.0
+
+        # Phase 1.2 — aggregate severity_rubric breakdowns across members.
+        # Each risk's severity_breakdown_json (when present) holds
+        # per-factor scores + rationales. Roll them up so the cluster
+        # card can show WHY severity is what it is, by factor, with
+        # top-contributing risks per factor.
+        rubric_breakdown = _aggregate_cluster_rubric(cluster_risks)
 
         # Determine severity trend (is this getting worse?)
         if len(cluster_risks) >= 3 and earliest and latest:
@@ -364,14 +594,36 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
         if top_regions and top_regions != ["Global"]:
             impact += f" in {', '.join(top_regions[:2])}"
 
+        # Phase 1.1 — LLM-generated theme + description (replaces the
+        # truncated top-risk-title hack). Falls back to the legacy title
+        # if the LLM call fails so the cluster always has something to show.
+        theme_title, description = _llm_cluster_summary(
+            cluster_risks=cluster_risks,
+            primary_category=primary_category,
+            top_entities=top_entities[:5],
+            top_regions=top_regions,
+            severity_trend=severity_trend,
+            fallback_title=title,
+        )
+
         clusters.append({
+            # `title` stays as the legacy (truncated) top-risk title so
+            # any downstream caller that depends on it doesn't break.
             "title": title,
+            # New fields: theme_title is the LLM-generated theme name;
+            # description is the 2-3 sentence explainer. The UI prefers
+            # theme_title over title when present.
+            "theme_title": theme_title,
+            "description": description,
             "category": primary_category,
             "risk_count": len(cluster_risks),
             "max_severity": max_sev,
             "avg_severity": avg_sev,
             "severity_trend": severity_trend,
             "risk_ids": [str(r.id) for r in cluster_risks],
+            # Phase 1.4 — per-member fit score keyed by risk_id (str).
+            # Frontend uses it to badge members as strong/moderate/weak fit.
+            "fit_scores": fit_scores,
             "entities": list(top_entities),
             "regions": list(top_regions),
             # Full region set — used by the Prism framework matcher and any
@@ -379,6 +631,12 @@ def _cluster_risks(risks: list[RiskItem]) -> list[dict]:
             # represented, not just the first three alphabetically.
             "all_regions": sorted(all_regions),
             "impact": impact,
+            # Phase 1.2 — rubric_breakdown aggregates the 6-factor severity
+            # rubric across the cluster's members. Each factor carries the
+            # avg score, the dominant value (if applicable), and the IDs of
+            # the top 2-3 contributing risks. Surfaces in the UI so a 8.7
+            # max_severity isn't a black box.
+            "rubric_breakdown": rubric_breakdown,
             "first_seen": str(earliest) if earliest else None,
             "latest": str(latest) if latest else None,
         })
