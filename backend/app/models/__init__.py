@@ -34,6 +34,7 @@ from app.models.vertical_shockable import VerticalUserShockable
 from app.models.macro import (
     MacroVariable,
     MacroSeriesPoint,
+    MacroForecastPoint,
     MacroLink,
     MacroMicroLink,
     MicroVariableBaseline,
@@ -71,7 +72,7 @@ __all__ = [
     "SeverityAuditLog",
     "RetailKPI", "RetailKPIObservation", "MacroKPILink",
     "Product", "Portfolio", "Portfolio2", "CustomerType", "MOBBucket", "RCBucket",
-    "MacroVariable", "MacroSeriesPoint",
+    "MacroVariable", "MacroSeriesPoint", "MacroForecastPoint",
     "MacroLink", "MacroMicroLink",
     "MicroVariableBaseline",
     "ShockScenario", "ShockRun",

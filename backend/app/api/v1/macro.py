@@ -30,6 +30,7 @@ from app.models.domain import Domain, DomainMicroVariable
 from app.models.vertical_shockable import VerticalUserShockable
 from app.models.kri_threshold import KRIThreshold
 from app.models.macro import (
+    MacroForecastPoint,
     MacroLink,
     MacroMicroLink,
     MacroSeriesPoint,
@@ -65,6 +66,53 @@ class MacroVarOut(BaseModel):
 class SeriesPointOut(BaseModel):
     date: str
     value: float
+
+
+class ForecastPointOut(BaseModel):
+    """One forecast horizon point: central path + 80% confidence band.
+
+    `horizon_month` is kept as the field name for back-compat with the
+    DB column, but now holds any forecast-horizon date (business day,
+    month-end, or quarter-end) depending on `forecast_cadence` on the
+    parent response.
+    """
+    horizon_month: str          # yyyy-mm-dd
+    central: float
+    lo_80: float
+    hi_80: float
+
+
+class MacroForecastOut(BaseModel):
+    """Bundled response for the Macro Forecast & Shock Trajectory panel.
+
+    Three layers of values, chronologically:
+      - `history`           — real observed points up to last_obs_date
+      - `nowcast`           — model-fitted points from last_obs+1 to today
+                              (bridges the gap when data is stale; empty
+                              when history is current)
+      - `baseline_forecast` — model-projected points from today forward
+
+    Both nowcast and baseline_forecast share the same fitted model;
+    they're labelled differently so the UI can draw nowcast as a
+    distinct dashed segment (grey, no CI band) and reserve the dotted
+    forecast styling for the future.
+
+    `monthly_anchors` is a 12-element array of yyyy-mm-01 dates aligned
+    to the simulator's t=1..12 monthly shock periods — used to overlay
+    the shocked trajectory on top.
+    """
+    code: str
+    name: str
+    unit: str
+    cadence: str                  # observed-data cadence (daily/monthly/quarterly)
+    forecast_cadence: str         # forecast time-resolution (matches horizon_month spacing)
+    history: list[SeriesPointOut]
+    nowcast: list[ForecastPointOut]
+    baseline_forecast: list[ForecastPointOut]
+    monthly_anchors: list[str]    # 12 dates for shocked-trajectory alignment
+    source: str | None            # 'arima' | 'sarima' | 'random_walk_drift' | …
+    source_ref: str | None        # 'ARIMA(1,1,1) v1' | 'SARB MPC Mar-2026' | …
+    forecast_generated_at: str | None
 
 
 class MacroLinkOut(BaseModel):
@@ -240,6 +288,181 @@ async def get_macro_series(
         )
     ).all()
     return [SeriesPointOut(date=r.observed_at.isoformat(), value=float(r.value)) for r in rows]
+
+
+@macro_router.get("/variables/{code}/forecast", response_model=MacroForecastOut)
+async def get_macro_forecast(
+    code: str,
+    history_months: int = Query(
+        12, ge=3, le=120,
+        description="How many trailing months of observed history to include "
+                    "in the response. Default = 12 so the forecast section "
+                    "gets ~50% of the chart visually.",
+    ),
+    source: str | None = Query(
+        None,
+        description="Preferred forecast source (arima / sarima / "
+                    "random_walk_drift / sarb_mpc / etc.). If multiple sources "
+                    "exist for this macro and none is specified, picks the "
+                    "most recently generated one.",
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """Bundle history + baseline forecast for one macro.
+
+    Powers the new "S2 — Macro Forecast & Shock Trajectory" panel.
+    Shocked trajectory is overlaid on the frontend from the existing
+    `result.macro_results_json[code]` already populated by /shock/run —
+    no shock-cascade logic lives in this endpoint.
+    """
+    var = (
+        await db.execute(select(MacroVariable).where(MacroVariable.code == code))
+    ).scalar_one_or_none()
+    if var is None:
+        raise HTTPException(status_code=404, detail=f"Macro variable not found: {code}")
+
+    # History — scale the window by data cadence so the chart has enough
+    # points to look balanced. 12 months of daily data = 244 points
+    # (great); 12 months of quarterly data = 4 points (terrible — chart
+    # looks like a stub). We multiply the requested window by a cadence-
+    # specific factor: quarterly 3×, monthly 1.25×, daily 1× (already
+    # rich), so the rendered chart always has at least ~12 history points.
+    cadence_factor = {
+        "daily": 1.0,
+        "weekly": 1.5,
+        "monthly": 1.25,
+        "quarterly": 3.0,
+    }.get(var.cadence, 1.0)
+    effective_months = max(history_months, int(history_months * cadence_factor))
+    from datetime import date as _date, timedelta as _td
+    cutoff = _date.today() - _td(days=effective_months * 31)
+    hist_rows = (
+        await db.execute(
+            select(MacroSeriesPoint.observed_at, MacroSeriesPoint.value)
+            .where(
+                MacroSeriesPoint.variable_id == var.id,
+                MacroSeriesPoint.observed_at >= cutoff,
+            )
+            .order_by(MacroSeriesPoint.observed_at)
+        )
+    ).all()
+    history = [
+        SeriesPointOut(date=r.observed_at.isoformat(), value=float(r.value))
+        for r in hist_rows
+    ]
+
+    # Pull every forecast row for this variable; we'll split them into
+    # nowcast (source startswith 'nowcast_') and baseline_forecast (else)
+    # below. The most-recent generated_at source pair is preferred when
+    # multiple model versions coexist (e.g. arima + sarb_mpc).
+    fc_query = (
+        select(MacroForecastPoint)
+        .where(MacroForecastPoint.variable_id == var.id)
+        .order_by(MacroForecastPoint.horizon_month)
+    )
+    if source:
+        fc_query = fc_query.where(
+            MacroForecastPoint.source.in_([source, f"nowcast_{source}"])
+        )
+    fc_rows = (await db.execute(fc_query)).scalars().all()
+
+    # Filter to the freshest source-pair (forecast + matching nowcast)
+    # when multiple sources coexist for this macro.
+    if fc_rows and not source:
+        # Strip 'nowcast_' prefix to find the matching forecast source.
+        canonical_sources = {
+            p.source[len("nowcast_"):] if p.source.startswith("nowcast_") else p.source
+            for p in fc_rows
+        }
+        # Within each canonical source, latest generated_at wins.
+        canon_gen: dict[str, datetime] = {}
+        for p in fc_rows:
+            canon = (
+                p.source[len("nowcast_"):]
+                if p.source.startswith("nowcast_") else p.source
+            )
+            if canon not in canon_gen or p.generated_at > canon_gen[canon]:
+                canon_gen[canon] = p.generated_at
+        latest_canonical = max(canon_gen, key=canon_gen.get)
+        fc_rows = [
+            p for p in fc_rows
+            if p.source == latest_canonical
+            or p.source == f"nowcast_{latest_canonical}"
+        ]
+
+    # Split into nowcast and baseline_forecast.
+    nowcast_rows = [p for p in fc_rows if p.source.startswith("nowcast_")]
+    forecast_rows = [p for p in fc_rows if not p.source.startswith("nowcast_")]
+
+    nowcast = [
+        ForecastPointOut(
+            horizon_month=p.horizon_month.isoformat(),
+            central=float(p.central),
+            lo_80=float(p.lo_80),
+            hi_80=float(p.hi_80),
+        )
+        for p in nowcast_rows
+    ]
+    baseline_forecast = [
+        ForecastPointOut(
+            horizon_month=p.horizon_month.isoformat(),
+            central=float(p.central),
+            lo_80=float(p.lo_80),
+            hi_80=float(p.hi_80),
+        )
+        for p in forecast_rows
+    ]
+
+    # Source attribution prefers forecast rows over nowcast rows (they
+    # share a fitted model and source_ref, so this is just cosmetic).
+    attribution_rows = forecast_rows or nowcast_rows
+    chosen_source = (
+        attribution_rows[0].source[len("nowcast_"):]
+        if attribution_rows and attribution_rows[0].source.startswith("nowcast_")
+        else (attribution_rows[0].source if attribution_rows else None)
+    )
+    chosen_ref = attribution_rows[0].source_ref if attribution_rows else None
+    chosen_gen_at = attribution_rows[0].generated_at.isoformat() if attribution_rows else None
+
+    # Detect forecast cadence from row spacing — robust to config drift.
+    forecast_cadence = "monthly"
+    if len(forecast_rows) >= 2:
+        gap_d = (forecast_rows[1].horizon_month - forecast_rows[0].horizon_month).days
+        if gap_d <= 3:
+            forecast_cadence = "daily"
+        elif gap_d <= 10:
+            forecast_cadence = "weekly"
+        elif gap_d <= 45:
+            forecast_cadence = "monthly"
+        else:
+            forecast_cadence = "quarterly"
+
+    # Monthly anchors for shock alignment — 12 first-of-month dates
+    # strictly after TODAY (not last_obs). A user-applied shock takes
+    # effect from "now"; anchoring at last_obs would propagate the
+    # shocked trajectory backwards into the nowcast/history window for
+    # stale macros (e.g. SARB Repo, where last_obs is months old) which
+    # is conceptually wrong — shocks don't time-travel. The simulator's
+    # t=1..12 are months-since-shock-applied; today is when the shock
+    # was applied, so today + t months is the correct calendar position.
+    from app.services.macro.forecast_service import _monthly_anchors_after
+    anchor_dates = _monthly_anchors_after(_date.today(), 12)
+    monthly_anchors = [d.isoformat() for d in anchor_dates]
+
+    return MacroForecastOut(
+        code=var.code,
+        name=var.name,
+        unit=var.unit,
+        cadence=var.cadence,
+        forecast_cadence=forecast_cadence,
+        history=history,
+        nowcast=nowcast,
+        baseline_forecast=baseline_forecast,
+        monthly_anchors=monthly_anchors,
+        source=chosen_source,
+        source_ref=chosen_ref,
+        forecast_generated_at=chosen_gen_at,
+    )
 
 
 @macro_router.get("/links", response_model=list[MacroLinkOut])

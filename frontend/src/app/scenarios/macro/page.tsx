@@ -9,6 +9,9 @@ import {
   YAxis,
   Tooltip,
   ResponsiveContainer,
+  ComposedChart,
+  Area,
+  ReferenceLine,
 } from "recharts"
 import {
   AlertTriangle,
@@ -634,7 +637,7 @@ function MultiPeriodGrid() {
     <Card padding="md">
       <CardHeader>
         <SectionMarker
-          number="S3.2"
+          number="S4.2"
           title="Overtime Impact & Decay"
         />
       </CardHeader>
@@ -757,7 +760,7 @@ function MacroCascadeTable() {
     <Card padding="md">
       <CardHeader>
         <SectionMarker
-          number="S2"
+          number="S3"
           title="Macro Cascade  "
         />
       </CardHeader>
@@ -1156,6 +1159,544 @@ function HistoricalTrendPanel() {
   )
 }
 
+// ---------------------------------------------------------------------------
+// S2 — Macro Forecast & Shock Trajectory
+// Shows, for one macro at a time (SD1 pattern):
+//   • Solid line — observed history (last 24 months)
+//   • Dotted line — baseline forecast (12M, from /macro/variables/{code}/forecast)
+//   • Muted area  — 80% confidence band around the central forecast
+//   • Colored dotted line — shocked trajectory, lifted directly from
+//     result.macro_results_json[code] when a shock has been run. No
+//     simulator-extension needed; the existing run already emits per-month
+//     macro values.
+// Source attribution chip names the model (e.g. ARIMA(1,1,1) v1, SARIMA, RWD)
+// so the user can judge credibility at a glance.
+// ---------------------------------------------------------------------------
+
+function MacroForecastPanel() {
+  const variables = useMacroShockStore((s) => s.variables)
+  const forecasts = useMacroShockStore((s) => s.forecasts)
+  const fetchForecast = useMacroShockStore((s) => s.fetchForecast)
+  const result = useMacroShockStore((s) => s.result)
+  const shocks = useMacroShockStore((s) => s.shocks)
+
+  // Default the selector to whatever the user has shocked first (most
+  // relevant), otherwise fall back to usd_zar (universal benchmark).
+  const firstShocked = Object.keys(shocks)[0] ?? null
+  const [code, setCode] = useState<string>(firstShocked ?? "usd_zar")
+
+  // When the user sets a new shock, jump the panel to that macro — they
+  // probably want to see its trajectory immediately.
+  useEffect(() => {
+    if (firstShocked && !shocks[code]) {
+      setCode(firstShocked)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstShocked])
+
+  useEffect(() => {
+    if (code) fetchForecast(code)
+  }, [code, fetchForecast])
+
+  const fc = forecasts[code]
+  const varMeta = variables.find((v) => v.code === code)
+  const shockedPoints = result?.macro_results_json?.[code] ?? null
+  const shockApplied = shocks[code]
+
+  // Merge history + baseline-forecast + shocked-trajectory into one
+  // dataset keyed by date string. Recharts will skip missing series
+  // automatically because we `connectNulls={false}`.
+  const data = useMemo(() => {
+    if (!fc) return []
+    type Row = {
+      date: string
+      hist?: number
+      // Nowcast bridges last_obs → today (dashed grey, no CI band).
+      nowcast?: number
+      // Baseline forecast: today → today + horizon (dotted + CI band).
+      central?: number
+      lo?: number
+      hi?: number
+      shocked?: number
+    }
+    const byDate = new Map<string, Row>()
+    // History
+    fc.history.forEach((p) => {
+      byDate.set(p.date, { date: p.date, hist: p.value })
+    })
+    // Nowcast — model-fitted bridge from last_obs+1 to today.
+    fc.nowcast?.forEach((p) => {
+      const existing = byDate.get(p.horizon_month) ?? { date: p.horizon_month }
+      byDate.set(p.horizon_month, {
+        ...existing,
+        nowcast: p.central,
+      })
+    })
+    // Baseline forecast — today + 1 onward.
+    fc.baseline_forecast.forEach((p) => {
+      const existing = byDate.get(p.horizon_month) ?? { date: p.horizon_month }
+      byDate.set(p.horizon_month, {
+        ...existing,
+        central: p.central,
+        lo: p.lo_80,
+        hi: p.hi_80,
+      })
+    })
+    // Visual continuity — let the nowcast line start at the last
+    // observed value (so it picks up where the solid line ends), and
+    // let the forecast line start at the LAST point we have before
+    // "today" (the last nowcast point if any, else the last history
+    // value). This keeps the three segments visually connected.
+    const lastHist = fc.history[fc.history.length - 1]
+    if (lastHist && (fc.nowcast?.length ?? 0) > 0) {
+      const anchor = byDate.get(lastHist.date) ?? { date: lastHist.date, hist: lastHist.value }
+      byDate.set(lastHist.date, { ...anchor, nowcast: lastHist.value })
+    }
+    const lastNowcast = fc.nowcast?.[fc.nowcast.length - 1]
+    const bridgeAnchor = lastNowcast
+      ? { date: lastNowcast.horizon_month, value: lastNowcast.central }
+      : lastHist
+        ? { date: lastHist.date, value: lastHist.value }
+        : null
+    if (bridgeAnchor) {
+      const anchor = byDate.get(bridgeAnchor.date) ?? { date: bridgeAnchor.date }
+      byDate.set(bridgeAnchor.date, {
+        ...anchor,
+        central: bridgeAnchor.value,
+        lo: bridgeAnchor.value,
+        hi: bridgeAnchor.value,
+        shocked: bridgeAnchor.value,
+      })
+    }
+    // Shocked trajectory — 12 monthly anchor dates from the API.
+    const anchors = fc.monthly_anchors ?? []
+    if (shockedPoints && anchors.length > 0) {
+      shockedPoints.forEach((sp, i) => {
+        const horizonDate = anchors[i]
+        if (!horizonDate) return
+        const existing = byDate.get(horizonDate) ?? { date: horizonDate }
+        byDate.set(horizonDate, { ...existing, shocked: sp.v })
+      })
+    }
+
+    // Linearly interpolate central/lo/hi at every row that falls INSIDE
+    // the forecast horizon but isn't itself a forecast point. Without
+    // this, quarterly-cadence forecasts (only 4 points spread across 9
+    // months) produce a band that breaks at every monthly anchor or
+    // shock date in between, leaving the CI band invisible. Daily
+    // forecasts (252 points) already have enough density that this
+    // loop is a near no-op.
+    const fcSorted = [...fc.baseline_forecast].sort((a, b) =>
+      a.horizon_month.localeCompare(b.horizon_month)
+    )
+    if (fcSorted.length > 0) {
+      // Build a list of "knots" — known {date, central, lo, hi} points
+      // used as interpolation endpoints. The bridge anchor (last hist /
+      // nowcast value) is included so the band starts cleanly at the
+      // boundary with zero width and grows toward the first forecast.
+      type Knot = { date: string; central: number; lo: number; hi: number }
+      const knots: Knot[] = []
+      if (bridgeAnchor) {
+        knots.push({
+          date: bridgeAnchor.date,
+          central: bridgeAnchor.value,
+          lo: bridgeAnchor.value,
+          hi: bridgeAnchor.value,
+        })
+      }
+      fcSorted.forEach((p) =>
+        knots.push({
+          date: p.horizon_month,
+          central: p.central,
+          lo: p.lo_80,
+          hi: p.hi_80,
+        })
+      )
+      knots.sort((a, b) => a.date.localeCompare(b.date))
+
+      const firstKnot = knots[0].date
+      const lastKnot = knots[knots.length - 1].date
+
+      byDate.forEach((row, dateStr) => {
+        if (dateStr < firstKnot || dateStr > lastKnot) return
+        if (row.central != null) return
+        // Find the surrounding knots
+        let left: Knot | null = null
+        let right: Knot | null = null
+        for (const k of knots) {
+          if (k.date <= dateStr) left = k
+          else {
+            right = k
+            break
+          }
+        }
+        if (!left || !right) return
+        const lt = new Date(left.date).getTime()
+        const rt = new Date(right.date).getTime()
+        const t = rt === lt ? 0 : (new Date(dateStr).getTime() - lt) / (rt - lt)
+        row.central = left.central + t * (right.central - left.central)
+        row.lo = left.lo + t * (right.lo - left.lo)
+        row.hi = left.hi + t * (right.hi - left.hi)
+      })
+    }
+
+    return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date))
+  }, [fc, shockedPoints])
+
+  // Anchor for the "today" reference line — calendar today, NOT the last
+  // history point. Quarterly / stale macros have a real gap between
+  // their last observation and "right now"; the reference line should
+  // sit at the wall-clock date so the visual story is honest.
+  const todayAnchor = new Date().toISOString().slice(0, 10)
+
+  // Days since the most recent observation. Used to surface a "data is
+  // N months old" chip when the last observed point is materially stale
+  // relative to today.
+  const lastHistDate = fc?.history[fc.history.length - 1]?.date ?? null
+  const stalenessDays = useMemo(() => {
+    if (!lastHistDate) return null
+    const last = new Date(lastHistDate)
+    const today = new Date()
+    return Math.round((today.getTime() - last.getTime()) / 86_400_000)
+  }, [lastHistDate])
+
+  // Shocked vs baseline delta at the +12M horizon. With variable cadence
+  // we can't just take data[last]; we explicitly pick the last monthly
+  // anchor's shocked value and the closest baseline_forecast central.
+  const lastAnchor = fc?.monthly_anchors?.[fc.monthly_anchors.length - 1] ?? null
+  const horizonShocked = lastAnchor
+    ? data.find((r) => r.date === lastAnchor)?.shocked ?? null
+    : null
+  const horizonCentral = (() => {
+    if (!fc || fc.baseline_forecast.length === 0) return null
+    // The baseline central path covers the forecast horizon at its own
+    // cadence; pick the central value at or closest-before the last
+    // monthly anchor so the headline reflects the same horizon as the
+    // shocked trajectory.
+    const target = lastAnchor
+    if (!target) return fc.baseline_forecast[fc.baseline_forecast.length - 1].central
+    let best = fc.baseline_forecast[0]
+    for (const p of fc.baseline_forecast) {
+      if (p.horizon_month <= target) best = p
+      else break
+    }
+    return best.central
+  })()
+  const horizonDelta =
+    horizonShocked != null && horizonCentral != null
+      ? horizonShocked - horizonCentral
+      : null
+  const horizonDeltaPct =
+    horizonDelta != null && horizonCentral
+      ? (horizonDelta / horizonCentral) * 100
+      : null
+  // Direction colouring uses the same MACRO_DIRECTION_MAP we built for
+  // the Impact Analysis viz so the semantics line up.
+  const direction = MACRO_DIRECTION_MAP[code] ?? "higher_is_worse"
+  const harmful =
+    horizonDeltaPct != null ? isHarmfulMove(horizonDeltaPct, direction) : null
+
+  return (
+    <Card padding="md">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <SectionMarker
+          number="S2"
+          title="Macro Forecast & Shock Trajectory"
+          icon={<TrendingUp className="h-4 w-4" />}
+        />
+        <div className="flex items-center gap-2 text-[11px]">
+          <span className="text-muted-foreground">Macro</span>
+          <select
+            className="rounded-md border border-border bg-background px-2 py-1 text-xs"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          >
+            {variables.map((v) => (
+              <option key={v.code} value={v.code}>
+                {v.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Headline strip — current → +12M forecast → shock impact */}
+      {fc && fc.baseline_forecast.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-baseline gap-x-5 gap-y-1 rounded-md border border-border bg-muted/20 px-3 py-2 text-xs">
+          <div>
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Current</span>{" "}
+            <span className="font-semibold tabular-nums">
+              {fmtNumber(fc.history[fc.history.length - 1]?.value ?? 0, 3)}
+            </span>{" "}
+            <span className="text-[10px] text-muted-foreground">{fc.unit}</span>
+            {/* Surface a staleness chip when the latest observation is
+                materially older than today. Threshold is generous (45d)
+                so daily macros — where weekend gaps + occasional non-
+                trading days are normal — don't trigger needlessly. */}
+            {stalenessDays != null && stalenessDays > 45 && (
+              <span
+                className="ml-2 inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-medium text-amber-700 dark:text-amber-400 align-middle"
+                title={`Latest observation: ${lastHistDate ?? "—"}`}
+              >
+                data {Math.round(stalenessDays / 30)}mo old
+              </span>
+            )}
+          </div>
+          <div>
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">+12M forecast</span>{" "}
+            <span className="font-semibold tabular-nums">
+              {horizonCentral != null ? fmtNumber(horizonCentral, 3) : "—"}
+            </span>{" "}
+            {fc.baseline_forecast.length > 0 && (
+              <span className="text-[10px] text-muted-foreground">
+                ±{fmtNumber(
+                  (fc.baseline_forecast[fc.baseline_forecast.length - 1].hi_80 -
+                    fc.baseline_forecast[fc.baseline_forecast.length - 1].lo_80) /
+                    2,
+                  2,
+                )}{" "}
+                (80% CI)
+              </span>
+            )}
+          </div>
+          {shockApplied != null && horizonDelta != null && (
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Shock impact at +12M</span>{" "}
+              <span
+                className={cn(
+                  "font-semibold tabular-nums",
+                  harmful === null
+                    ? "text-foreground"
+                    : harmful
+                      ? "text-red-500"
+                      : "text-emerald-500",
+                )}
+              >
+                {horizonDelta > 0 ? "+" : ""}
+                {fmtNumber(horizonDelta, 3)}
+              </span>{" "}
+              {horizonDeltaPct != null && (
+                <span className="text-[10px] text-muted-foreground">
+                  ({horizonDeltaPct > 0 ? "+" : ""}
+                  {horizonDeltaPct.toFixed(1)}%)
+                </span>
+              )}
+            </div>
+          )}
+          {fc.source_ref && (
+            <div className="ml-auto">
+              <span
+                className="rounded-full border border-border bg-card px-2 py-0.5 text-[10px] text-muted-foreground"
+                title={`Forecast generated ${fc.forecast_generated_at ?? "—"}`}
+              >
+                {fc.source_ref}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="h-72 w-full">
+        {!fc ? (
+          <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+            Loading forecast…
+          </div>
+        ) : fc.baseline_forecast.length === 0 ? (
+          <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+            No forecast available for {fc.name}. Run{" "}
+            <code className="mx-1 rounded bg-muted px-1 py-0.5 text-[10px]">
+              python -m app.scripts.regenerate_forecasts
+            </code>{" "}
+            to populate.
+          </div>
+        ) : (
+          <ResponsiveContainer>
+            <ComposedChart data={data} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
+              <XAxis
+                dataKey="date"
+                tick={{ fontSize: 10 }}
+                tickFormatter={(d) => d.slice(0, 7)}
+                minTickGap={40}
+              />
+              <YAxis tick={{ fontSize: 10 }} domain={["auto", "auto"]} />
+              <Tooltip
+                contentStyle={{ fontSize: 12 }}
+                formatter={(v: any, name: string) => {
+                  if (v == null) return ["—", name]
+                  const label =
+                    name === "hist"
+                      ? "Observed"
+                      : name === "nowcast"
+                        ? "Nowcast (model)"
+                        : name === "central"
+                          ? "Forecast (central)"
+                          : name === "shocked"
+                            ? "Shocked"
+                            : name === "hi"
+                              ? "Forecast hi (80%)"
+                              : name === "lo"
+                                ? "Forecast lo (80%)"
+                                : name
+                  return [fmtNumber(Number(v), 3), label]
+                }}
+              />
+              {todayAnchor && (
+                <ReferenceLine
+                  x={todayAnchor}
+                  stroke="hsl(var(--muted-foreground))"
+                  strokeDasharray="2 3"
+                  strokeOpacity={0.45}
+                  label={{
+                    value: "today",
+                    position: "top",
+                    fontSize: 9,
+                    fill: "hsl(var(--muted-foreground))",
+                  }}
+                />
+              )}
+              {/* 80% CI band — faint, de-emphasised, so it informs without
+                  dominating. Area filled between lo and hi by stacking. */}
+              <Area
+                type="monotone"
+                dataKey="lo"
+                stroke="none"
+                fill="hsl(var(--primary))"
+                fillOpacity={0.0}
+                isAnimationActive={false}
+              />
+              <Area
+                type="monotone"
+                dataKey="hi"
+                stroke="none"
+                fill="hsl(var(--primary))"
+                fillOpacity={0.08}
+                isAnimationActive={false}
+              />
+              {/* Solid history */}
+              <Line
+                type="monotone"
+                dataKey="hist"
+                stroke="hsl(var(--primary))"
+                strokeWidth={1.75}
+                dot={false}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+              {/* Nowcast — model-fitted bridge from last_obs to today.
+                  Dashed grey, no CI band — visually distinct from
+                  observed history (solid) and forecast (dotted primary
+                  with CI). */}
+              <Line
+                type="monotone"
+                dataKey="nowcast"
+                stroke="hsl(var(--muted-foreground))"
+                strokeWidth={1.5}
+                strokeDasharray="3 4"
+                dot={false}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+              {/* Dotted baseline forecast central */}
+              <Line
+                type="monotone"
+                dataKey="central"
+                stroke="hsl(var(--primary))"
+                strokeWidth={1.5}
+                strokeDasharray="4 3"
+                dot={false}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+              {/* Shocked trajectory — only renders when a shock is active.
+                  Dots on each monthly anchor are essential: for macros where
+                  the shock barely propagates (apex-of-cascade macros like
+                  Brent, or low-elasticity targets), the line overlaps the
+                  baseline almost exactly. The dots make the model's
+                  computed values visible even in that case. */}
+              {shockedPoints && (
+                <Line
+                  type="monotone"
+                  dataKey="shocked"
+                  stroke={harmful ? "#ef4444" : "#10b981"}
+                  strokeWidth={1.75}
+                  strokeDasharray="5 2"
+                  dot={{
+                    r: 2.5,
+                    fill: harmful ? "#ef4444" : "#10b981",
+                    stroke: "none",
+                  }}
+                  activeDot={{ r: 4 }}
+                  connectNulls={false}
+                  isAnimationActive={false}
+                />
+              )}
+            </ComposedChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+
+      {/* Legend + caveat strip */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-muted-foreground">
+        <span className="inline-flex items-center gap-1">
+          <span
+            className="inline-block h-0.5 w-4 rounded-sm"
+            style={{ background: "hsl(var(--primary))" }}
+          />
+          History
+        </span>
+        {(fc?.nowcast?.length ?? 0) > 0 && (
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="inline-block h-0.5 w-4 rounded-sm"
+              style={{
+                background:
+                  "linear-gradient(to right, hsl(var(--muted-foreground)) 50%, transparent 50%)",
+                backgroundSize: "5px 100%",
+              }}
+            />
+            Nowcast (model bridge to today)
+          </span>
+        )}
+        <span className="inline-flex items-center gap-1">
+          <span
+            className="inline-block h-0.5 w-4 rounded-sm"
+            style={{
+              background:
+                "linear-gradient(to right, hsl(var(--primary)) 50%, transparent 50%)",
+              backgroundSize: "6px 100%",
+            }}
+          />
+          Baseline forecast (central + 80% CI band)
+        </span>
+        {shockedPoints && (
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="inline-block h-0.5 w-4 rounded-sm"
+              style={{
+                background: harmful
+                  ? "linear-gradient(to right, #ef4444 50%, transparent 50%)"
+                  : "linear-gradient(to right, #10b981 50%, transparent 50%)",
+                backgroundSize: "7px 100%",
+              }}
+            />
+            Shocked trajectory ({harmful ? "harmful" : "favourable"})
+          </span>
+        )}
+        {fc?.source_ref && (
+          <span className="ml-auto italic">
+            Forecasts are model-based and meant to anchor scenario thinking, not
+            replace official projections.
+          </span>
+        )}
+      </div>
+
+      {varMeta?.description && (
+        <div className="mt-2 text-[11px] text-muted-foreground/80">{varMeta.description}</div>
+      )}
+    </Card>
+  )
+}
+
 function ElasticityPanel() {
   const links = useMacroShockStore((s) => s.links)
   const [open, setOpen] = useState(false)
@@ -1332,7 +1873,7 @@ function NarrativePanel() {
     <Card padding="md" className="border-l-4 border-l-primary">
       <CardHeader>
         <SectionMarker
-          number="S5"
+          number="S6"
           title="CRO Narrative — generated from this run"
           icon={<MessageSquare className="h-4 w-4" />}
         />
@@ -2195,7 +2736,7 @@ function TraceMiniGraph({
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// S5 — Projected Portfolio KPIs (retail only)
+// S5 — Projected Portfolio KPIs (retail only) [renumbered from S4 in Phase G]
 // Cascades macro deltas through `macro_kpi_links` and shows each KPI's
 // projected value at horizon, classified against its acceptable band.
 // Independent of S3 micro cascade — KPIs are portfolio-aggregate, micros
@@ -2256,7 +2797,7 @@ function ProjectedKPIPanel() {
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SectionMarker
-            number="S4"
+            number="S5"
             title="Portfolio KPIs — projected at horizon"
           />
           <div className="flex items-center gap-1.5 text-[11px]">
@@ -2485,7 +3026,7 @@ function CascadeViewPanel() {
     <Card padding="md">
       <div className="mb-3 flex items-center justify-between">
         <SectionMarker
-          number="S3.1"
+          number="S4.1"
           title={
             mode === "impact"
               ? "Impact Analysis"
@@ -3198,6 +3739,11 @@ export default function MacroShockPage() {
         <ShockControlPanel onSave={() => setSaveOpen(true)} />
         <div className="space-y-5 min-w-0">
           {hasShocks && <ActiveShocksChip />}
+
+          {/* S2 — Macro Forecast & Shock Trajectory.
+              Always rendered: shows baseline forecast at idle time, overlays
+              the shocked trajectory when result.macro_results_json is populated. */}
+          <MacroForecastPanel />
 
           {result ? (
             <>

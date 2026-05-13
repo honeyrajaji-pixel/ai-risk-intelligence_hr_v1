@@ -71,6 +71,48 @@ class MacroSeriesPoint(Base):
     )
 
 
+class MacroForecastPoint(Base):
+    """12-month baseline forecast for a macro variable.
+
+    One row per (variable, horizon_month, source). The forecast service
+    generates these on a schedule (or on-demand) using ARIMA / SARIMA /
+    random-walk-with-drift / a manual external paste. The "S2 — Macro
+    Forecast & Shock Trajectory" panel reads these to draw:
+
+      • the dotted baseline forecast line, and
+      • (overlaid) the shocked trajectory computed by extending the
+        simulator with the user's shock deltas + macro_links + decay.
+
+    `source` lets multiple forecasts coexist for the same macro (e.g.
+    ARIMA + SARB MPC paste); a small per-macro config decides which one
+    the UI shows by default — see data/seeds/macro_forecast_config.yaml.
+    """
+
+    __tablename__ = "macro_forecast_points"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    variable_id: Mapped[UUID] = mapped_column(
+        ForeignKey("macro_variables.id", ondelete="CASCADE"), index=True
+    )
+    # First-of-month convention for monthly horizon points.
+    horizon_month: Mapped[date] = mapped_column(Date)
+    central: Mapped[float] = mapped_column(Float)
+    lo_80: Mapped[float] = mapped_column(Float)
+    hi_80: Mapped[float] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(32), index=True)
+    source_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=datetime.utcnow
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "variable_id", "horizon_month", "source",
+            name="uq_macro_forecast_var_month_source",
+        ),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Causal graph
 # ---------------------------------------------------------------------------

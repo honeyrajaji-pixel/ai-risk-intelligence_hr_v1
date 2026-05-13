@@ -53,27 +53,51 @@ Phase 5 + Phase F + Phase F+ change made so far:
                                               slices — needed for the
                                               KPI/Risk Appetite dashboard
                                               and SD1's KPI series mode)
+ 10. Refresh live-feed macros               (incremental pull from Yahoo /
+                                              SARB / StatsSA / etc. through
+                                              today. Idempotent — same-day
+                                              re-runs insert nothing. Brings
+                                              Brent / USD-ZAR / JSE current
+                                              every time you run sync.)
+ 11. Clean known-bad macro_series rows      (removes specific historical
+                                              outliers we've identified, e.g.
+                                              jse_allshare 2025-07-23 =
+                                              179.80 — a Yahoo glitch. Safe
+                                              to re-run; deletes are gated
+                                              on the value still being
+                                              pathological.)
+ 12. Macro forecast points + nowcast        (12-month baseline forecast +
+                                              nowcast bridge from last_obs
+                                              to today, per macro, using the
+                                              model picked in
+                                              macro_forecast_config — ARIMA
+                                              / SARIMA / RWD. Fast (~3s).
+                                              Required for the S2 Macro
+                                              Forecast & Shock Trajectory
+                                              panel.)
 
 Every step is idempotent. Re-running is safe; nothing is overwritten on
 rows that already match the seed. The script prints a summary at the end
 so you can see what changed.
 
-Default behaviour: runs steps 0-7 (the cheap, deterministic ones).
-Skips steps 8 and 9 because both are slow / large-write. Re-enable them
-explicitly via the flags below or include them in --only.
+Default behaviour: runs steps 0-7 and 10-12 (cheap, deterministic
+ones + the macro-data refresh that keeps charts current). Skips
+steps 8 (macro history backfill, slow) and 9 (retail-KPI observations,
+~16k rows). Re-enable them explicitly via flags or --only.
 
 Usage:
-    # default — runs steps 0-7 (skips 8 macro history + 9 KPI obs):
+    # default — runs 0-7 + 10-12 (skips 8 history + 9 KPI obs):
     python -m app.scripts.sync_after_migration
 
-    # also regenerate macro history (slow):
+    # also regenerate macro history (slow, only when adapters/seed
+    # algorithm changed):
     python -m app.scripts.sync_after_migration --with-history
 
     # also backfill the 16k retail-KPI observations (needed for the
     # Risk Appetite KPI dashboard + SD1 KPI line):
     python -m app.scripts.sync_after_migration --with-observations
 
-    # run everything end-to-end:
+    # run everything end-to-end on a fresh DB:
     python -m app.scripts.sync_after_migration --with-history --with-observations
 
     # only run specific step numbers (e.g. just rubric + direction fixes):
@@ -273,6 +297,90 @@ async def step_8_macro_history(years: int = 10) -> dict:
     return {"years": years, "ran": True}
 
 
+async def step_10_refresh_macros() -> dict:
+    """Pull latest observations for live-feed macros (Yahoo, etc.) so
+    the forecast panel doesn't start with stale data.
+
+    Incremental: each macro is fetched only since its last_obs_date.
+    Idempotent — re-running on the same day inserts nothing. Currently
+    refreshes the 4 Yahoo dailies (Brent, USD/ZAR, JSE×2); other adapters
+    (SARB / StatsSA / DMRE / GPR) route to manual JSON files and don't
+    produce new rows here.
+    """
+    from app.scripts.refresh_macro_history import refresh_one
+    from sqlalchemy import select
+    from app.models.macro import MacroVariable
+
+    inserted_total = 0
+    per_macro: dict[str, int] = {}
+    async with AsyncSessionLocal() as db:
+        macros = (await db.execute(select(MacroVariable))).scalars().all()
+        for v in macros:
+            try:
+                r = await refresh_one(db, v)
+                if "inserted" in r:
+                    inserted_total += r["inserted"]
+                    if r["inserted"] > 0:
+                        per_macro[v.code] = r["inserted"]
+            except Exception:
+                continue
+    return {"inserted_total": inserted_total, "per_macro": per_macro}
+
+
+async def step_11_macro_data_cleanup() -> dict:
+    """Delete known-bad macro_series_points rows that arrived via adapter
+    glitches. Each row's removal is gated on the value still being
+    pathological, so this is safe to re-run after a future re-seed.
+
+    Currently catches:
+      - jse_allshare 2025-07-23 = 179.80 (Yahoo glitch; legitimate range
+        for JSE All-Share is 60k–130k; the value is ~99.7% off median).
+    """
+    from sqlalchemy import select, delete, and_
+    from datetime import date as _date
+    from app.models.macro import MacroVariable, MacroSeriesPoint
+
+    stats: dict[str, int] = {"jse_allshare_2025_07_23": 0}
+    async with AsyncSessionLocal() as db:
+        v = (await db.execute(
+            select(MacroVariable).where(MacroVariable.code == "jse_allshare")
+        )).scalar_one_or_none()
+        if v is not None:
+            result = await db.execute(
+                delete(MacroSeriesPoint).where(and_(
+                    MacroSeriesPoint.variable_id == v.id,
+                    MacroSeriesPoint.observed_at == _date(2025, 7, 23),
+                    MacroSeriesPoint.value < 1000,  # only delete if still pathological
+                ))
+            )
+            stats["jse_allshare_2025_07_23"] = result.rowcount or 0
+        await db.commit()
+    return stats
+
+
+async def step_12_macro_forecasts() -> dict:
+    """Regenerate per-macro 12-month forecasts + nowcast bridge.
+
+    Fast (~3s for all 13 macros). Reads
+    data/seeds/macro_forecast_config.yaml to dispatch the appropriate
+    model per macro and persists to macro_forecast_points. Each macro
+    produces:
+      - nowcast points (last_obs+1 → today) — source 'nowcast_<model>'
+      - forecast points (today+1 → today+horizon) — source '<model>'
+
+    Idempotent — existing rows for (variable, source) are wiped +
+    recreated. Required for the S2 Macro Forecast & Shock Trajectory
+    panel. Should run AFTER steps 10 (refresh) + 11 (cleanup) so the
+    model fits on the freshest, cleanest history available.
+    """
+    from app.services.macro.forecast_service import generate_all
+    async with AsyncSessionLocal() as db:
+        results = await generate_all(db)
+    ok = sum(1 for r in results if "n_points" in r)
+    skipped = sum(1 for r in results if "skipped" in r)
+    return {"macros_forecast": ok, "skipped": skipped, "total": len(results)}
+
+
 # ──────────────────────────────────────────────────────────────────────
 # Orchestrator
 # ──────────────────────────────────────────────────────────────────────
@@ -288,6 +396,9 @@ STEPS = {
     7: ("severity rubric backfill",                 "async"),
     8: ("macro series-point backfill (slow)",       "async"),
     9: ("retail KPI observations (slow)",           "sync"),
+    10: ("refresh live-feed macros (Yahoo etc.)",   "async"),
+    11: ("clean known-bad macro_series rows",       "async"),
+    12: ("macro forecast points (per-macro models)", "async"),
 }
 
 
@@ -377,6 +488,12 @@ async def main():
                     results[step_num] = await step_7_rubric_backfill()
                 elif step_num == 8:
                     results[step_num] = await step_8_macro_history(years=args.years)
+                elif step_num == 10:
+                    results[step_num] = await step_10_refresh_macros()
+                elif step_num == 11:
+                    results[step_num] = await step_11_macro_data_cleanup()
+                elif step_num == 12:
+                    results[step_num] = await step_12_macro_forecasts()
             print(f"      ok    — {results[step_num]}")
         except Exception as exc:
             print(f"      FAIL  — {exc}")

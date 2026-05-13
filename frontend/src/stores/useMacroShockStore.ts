@@ -31,6 +31,48 @@ export interface MicroSeriesPoint {
   anchor_value: number;
 }
 
+/** One forecast horizon point with 80% CI band. The `horizon_month`
+ *  field name is preserved for back-compat with the DB column but now
+ *  holds any forecast-horizon date (business day / month / quarter)
+ *  depending on the parent's `forecast_cadence`. */
+export interface ForecastPoint {
+  horizon_month: string;  // yyyy-mm-dd (cadence-dependent)
+  central: number;
+  lo_80: number;
+  hi_80: number;
+}
+
+/** Bundled response: history + nowcast + baseline forecast for one macro.
+ *
+ *  Three time layers, chronologically:
+ *    history          — real observed points up to last_obs_date
+ *    nowcast          — model-fitted points from last_obs+1 to today,
+ *                       filling the gap when data is stale (rendered
+ *                       as a distinct dashed grey segment)
+ *    baseline_forecast — model-projected points from today forward
+ *                       (rendered as the standard dotted + CI band)
+ *
+ *  Both nowcast and baseline_forecast share the same fitted model and
+ *  source_ref. Shocked trajectory comes from
+ *  `result.macro_results_json[code]` — not duplicated here.
+ *  `monthly_anchors` is 12 yyyy-mm-01 dates aligned to the simulator's
+ *  t=1..12 monthly shock periods.
+ */
+export interface MacroForecast {
+  code: string;
+  name: string;
+  unit: string;
+  cadence: string;
+  forecast_cadence: string;
+  history: { date: string; value: number }[];
+  nowcast: ForecastPoint[];
+  baseline_forecast: ForecastPoint[];
+  monthly_anchors: string[];
+  source: string | null;
+  source_ref: string | null;
+  forecast_generated_at: string | null;
+}
+
 export interface MacroLink {
   driver_code: string;
   target_code: string;
@@ -246,6 +288,10 @@ interface MacroShockState {
   result: ShockRunResult | null;
   series: MacroSeriesPoint[];
   microSeries: MicroSeriesPoint[];
+  // Per-macro baseline forecasts — populated lazily as the user picks
+  // a macro in the new S2 panel. Cached by code so repeat selections
+  // don't re-fetch.
+  forecasts: Record<string, MacroForecast>;
   sankey: SankeyData | null;
   runs: ShockRunSummary[];
   compare: ShockCompare | null;
@@ -258,6 +304,7 @@ interface MacroShockState {
   fetchCatalogue: (vertical?: string) => Promise<void>;
   fetchSeries: (code: string) => Promise<void>;
   fetchMicroSeries: (slug: string, vertical?: string) => Promise<void>;
+  fetchForecast: (code: string) => Promise<void>;
   setShock: (code: string, deltaPct: number) => void;
   clearShock: (code: string) => void;
   setHorizon: (months: number) => void;
@@ -292,6 +339,7 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
   result: null,
   series: [],
   microSeries: [],
+  forecasts: {},
   sankey: null,
   runs: [],
   compare: null,
@@ -355,6 +403,48 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
       // Non-fatal: micro has no synthetic anchor (e.g. ncr_consumer_credit_health
       // anchor not persisted). Keep prior series so the chart still renders.
       set({ microSeries: [], selectedMicroSlug: slug });
+    }
+  },
+
+  fetchForecast: async (code: string) => {
+    // Cache hit — don't re-fetch the same macro in the same session.
+    // Stale-while-revalidate isn't worth the complexity until forecasts
+    // regenerate intra-day; today they're nightly at most.
+    if (get().forecasts[code]) return;
+    try {
+      const { data } = await api.get<MacroForecast>(
+        `/macro/variables/${code}/forecast`
+      );
+      set((s) => ({ forecasts: { ...s.forecasts, [code]: data } }));
+    } catch (e: any) {
+      // Persist a sentinel so the UI exits "Loading…" and shows a real
+      // empty/error state. Without this, a 404 (backend not yet reloaded
+      // after the endpoint was added) keeps the panel spinning forever.
+      const status = e?.response?.status;
+      const reason =
+        status === 404
+          ? "endpoint not registered (backend needs reload after the migration)"
+          : e?.response?.data?.detail ?? e?.message ?? "fetch failed";
+      console.warn(`[fetchForecast] ${code}: ${reason}`, e);
+      set((s) => ({
+        forecasts: {
+          ...s.forecasts,
+          [code]: {
+            code,
+            name: code,
+            unit: "",
+            cadence: "",
+            forecast_cadence: "monthly",
+            history: [],
+            nowcast: [],
+            baseline_forecast: [],
+            monthly_anchors: [],
+            source: null,
+            source_ref: null,
+            forecast_generated_at: null,
+          },
+        },
+      }));
     }
   },
 

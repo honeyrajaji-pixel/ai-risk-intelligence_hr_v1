@@ -1,0 +1,170 @@
+# Per-macro forecast configuration.
+#
+# Picks the appropriate model AND time resolution for each macro
+# instead of one-size ARIMA-at-monthly. Credibility lives here:
+#
+#   - Daily macros (FX, commodities, equities) get *daily* forecasts so
+#     the chart has visible texture and the CI fan widens over each day.
+#   - Monthly macros (CPI, fuel, HPI, bond yields, repo) get monthly.
+#     SARIMA where the series has known periodicity (CPI).
+#   - Quarterly macros (unemployment, global reins pricing) get quarterly.
+#
+# This means a 12-month horizon expands to:
+#   horizon_cadence: daily      → ~252 business days
+#   horizon_cadence: monthly    → 12 months
+#   horizon_cadence: quarterly  → 4 quarters
+#
+# Loaded by app.services.macro.forecast_service. Each entry produces
+# `horizon_periods` rows in macro_forecast_points per refresh.
+#
+# Model options:
+#   arima               — fits ARIMA(p,d,q) with default order or per-entry override
+#   sarima              — fits SARIMAX with both order + seasonal_order
+#   random_walk_drift   — central = last + drift × t; CI widens as sqrt(t) × sd(diff)
+#   manual              — read from data/seeds/macro_forecast_manual.yaml only
+#                         (no auto-generation; analyst paste required)
+#
+# `confidence` is the CI level used for lo/hi columns (we render as the
+# "80%" band so leave at 0.20 alpha unless you want to widen/narrow).
+
+defaults:
+  horizon_cadence: monthly
+  horizon_periods: 12
+  confidence: 0.20  # 80% interval — wide enough to express real uncertainty
+
+forecasts:
+  # ── Tier 1 — exogenous, user-shockable ─────────────────────────────
+  - code: brent_crude
+    model: arima
+    order: [1, 1, 1]
+    horizon_cadence: daily
+    horizon_periods: 252  # ~12 months of business days
+    notes: >
+      Front-month Brent. Daily ARIMA on 2,600+ business-day history.
+      Daily granularity is essential: Brent moves on every trading day
+      and a monthly forecast under-represents the visible texture.
+      EIA STEO is the credible external source to swap in when wired.
+    external_candidate: eia_steo
+
+  - code: usd_zar
+    model: arima
+    order: [1, 1, 1]
+    horizon_cadence: daily
+    horizon_periods: 252
+    notes: >
+      EM FX is near-martingale. Daily forecasts produce a near-flat
+      central path with a CI fan that widens over each session. No
+      authoritative public forecast.
+
+  - code: gpr_index
+    model: random_walk_drift
+    horizon_cadence: monthly
+    horizon_periods: 12
+    notes: >
+      Caldara-Iacoviello news-based index. Published monthly. Not
+      forecastable in any meaningful sense — random-walk-with-drift
+      is the honest model. CI grows quickly to reflect that
+      geopolitical events surprise.
+
+  - code: global_reins_index
+    model: random_walk_drift
+    horizon_cadence: quarterly
+    horizon_periods: 4
+    notes: >
+      Guy Carpenter Global Property Cat Rate-on-Line. Only 13 historical
+      points (quarterly). Drift estimated from history; analyst should
+      paste each new Guy Carp / Aon report as it lands. Forecast cadence
+      matches publication cadence.
+    external_candidate: manual
+
+  - code: sarb_repo
+    model: random_walk_drift
+    drift: 0.0
+    horizon_cadence: monthly
+    horizon_periods: 12
+    notes: >
+      Step function set at MPC meetings. Assume no change unless SARB
+      MPC paste seeded. ARIMA is the wrong model for a step process.
+      Daily / weekly forecast cadence is meaningless here.
+    external_candidate: sarb_mpc
+
+  - code: sa_house_price_index
+    model: arima
+    order: [1, 1, 1]
+    horizon_cadence: monthly
+    horizon_periods: 12
+    notes: >
+      Composite SA residential HPI. Limited monthly history (~26 obs)
+      so CI band is wide; SARB FSR or Lightstone publishes quarterly
+      projections — manual seed when refreshed.
+    external_candidate: manual
+
+  # ── Tier 2 — SA macro (computed via cascade) ───────────────────────
+  - code: sa_cpi_yoy
+    model: sarima
+    order: [1, 1, 1]
+    seasonal_order: [1, 0, 1, 12]
+    horizon_cadence: monthly
+    horizon_periods: 12
+    notes: >
+      Has 12-month seasonality. SARB target band is 3-6% midpoint 4.5%;
+      mean-reverts toward target. SARB MPC projections are the most
+      credible external source — manual seed when MPC publishes.
+    external_candidate: sarb_mpc
+
+  - code: sa_repo_rate
+    model: random_walk_drift
+    drift: 0.0
+    horizon_cadence: monthly
+    horizon_periods: 12
+    notes: >
+      Alias of sarb_repo for the insurance vertical. Same step-function
+      semantics. See sarb_repo for forecast handling.
+    external_candidate: sarb_mpc
+
+  - code: sa_10y_bond_yield
+    model: arima
+    order: [1, 1, 1]
+    horizon_cadence: monthly
+    horizon_periods: 12
+    notes: >
+      RSA 10y. Moves with global yields + sovereign spread. Internal
+      ARIMA; SARB MPC monetary policy report has projections sometimes.
+
+  - code: jse_allshare
+    model: arima
+    order: [1, 1, 1]
+    horizon_cadence: daily
+    horizon_periods: 252
+    notes: >
+      FTSE/JSE All-Share. Near-random-walk; central path roughly flat
+      with drift, CI fan widens across each session. Daily resolution
+      is essential to visualise the trading dynamic.
+
+  - code: jse_insurance
+    model: arima
+    order: [1, 1, 1]
+    horizon_cadence: daily
+    horizon_periods: 252
+    notes: >
+      Sector index — same daily treatment as All-Share. CI band wide.
+
+  - code: sa_unemployment
+    model: random_walk_drift
+    horizon_cadence: quarterly
+    horizon_periods: 4
+    notes: >
+      Quarterly QLFS. Only 24 obs; structural and slow-moving. Random
+      walk with drift gives the most honest projection. IMF WEO has
+      official annual forecast. Quarterly cadence matches publication.
+    external_candidate: imf_weo
+
+  - code: sa_fuel_pump_price
+    model: arima
+    order: [1, 1, 1]
+    horizon_cadence: monthly
+    horizon_periods: 12
+    notes: >
+      DMRE monthly inland 95-octane. Tightly correlated with brent ×
+      USD/ZAR; independent ARIMA OK as starting point — the cascade
+      view will re-project this against the brent + ZAR forecasts.
