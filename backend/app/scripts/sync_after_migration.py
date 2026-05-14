@@ -381,6 +381,97 @@ async def step_12_macro_forecasts() -> dict:
     return {"macros_forecast": ok, "skipped": skipped, "total": len(results)}
 
 
+def step_13_synth_kpi_series(db: SyncSession) -> dict:
+    """Phase 4 — synthesise 10y monthly event-anchored KPI series.
+
+    For each (kpi × product) in retail_kpi_catalogue.yaml, generate
+    120 monthly observations from `today_year - 9` to today, with
+    AR(1) noise + event-anchored stress drawn from
+    `data/seeds/historic_events.yaml`. Rows are tagged
+    `source_type = 'synthetic_event_anchored'` so they coexist with
+    the pre-existing 'synthetic_anchored' quarterly seed without
+    clobbering it. Idempotent — wipes prior `synthetic_event_anchored`
+    rows for these slugs and re-inserts.
+
+    The Phase 5/6 regression fitter consumes these monthly
+    observations as the dependent variable.
+    """
+    # We invoke the script's main flow programmatically by importing
+    # the synthesize_one helper. This keeps the CLI usable standalone
+    # AND callable from sync_after_migration.
+    from app.scripts.synthesize_kpi_series import (
+        synthesize_one, _load_yaml, _month_starts,
+        _KPI_PATH, _EVENTS_PATH, _AR1_RHO, _NOISE_SIGMA_FRAC,
+        _CATEGORY_LAGS,
+    )
+    import json
+    import random
+    from datetime import date as _date
+    from sqlalchemy import text as _text
+
+    kpi_doc = _load_yaml(_KPI_PATH)
+    events = (_load_yaml(_EVENTS_PATH).get("events") or [])
+    months = _month_starts(_date.today().year - 9, 120)
+
+    plan: list[tuple[str, str, str, str, float, float]] = []
+    for kpi in kpi_doc.get("kpis", []):
+        slug = kpi["slug"]
+        direction = kpi["direction"]
+        category = kpi["category_group"]
+        min_v = float(kpi["min_acceptable"])
+        max_v = float(kpi["max_acceptable"])
+        for product in kpi.get("product_applicability") or [None]:
+            plan.append((slug, product or "all", direction, category, min_v, max_v))
+
+    slug_list = sorted({s for s, *_ in plan})
+    db.execute(
+        _text(
+            "DELETE FROM retail_kpi_observations "
+            "WHERE source_type = 'synthetic_event_anchored' "
+            "AND kpi_slug = ANY(:slugs)"
+        ),
+        {"slugs": slug_list},
+    )
+
+    total = 0
+    for slug, product, direction, category, min_v, max_v in plan:
+        seed = 4242 + hash((slug, product)) % 100_000
+        rng = random.Random(seed)
+        series = synthesize_one(
+            slug=slug, product=product, direction=direction,
+            category=category, min_v=min_v, max_v=max_v,
+            months=months, events=events, rng=rng,
+        )
+        seg = {"product": product} if product != "all" else {}
+        rows = [
+            {
+                "kpi_slug": slug,
+                "segment_jsonb": json.dumps(seg),
+                "observed_at": d,
+                "value": v,
+                "source_type": "synthetic_event_anchored",
+                "source_doc": (
+                    f"Phase 4 synthesis (seed={seed}, AR1 rho={_AR1_RHO}, "
+                    f"sigma={_NOISE_SIGMA_FRAC} x range, category={category}, "
+                    f"lag={_CATEGORY_LAGS.get(category, 4)}mo)"
+                ),
+            }
+            for d, v in series
+        ]
+        db.execute(
+            _text(
+                "INSERT INTO retail_kpi_observations "
+                "(id, kpi_slug, segment_jsonb, observed_at, value, source_type, source_doc, created_at) "
+                "SELECT gen_random_uuid(), :kpi_slug, CAST(:segment_jsonb AS jsonb), "
+                ":observed_at, :value, :source_type, :source_doc, NOW()"
+            ),
+            rows,
+        )
+        total += len(rows)
+    db.commit()
+    return {"series": len(plan), "rows_inserted": total, "months_per_series": len(months)}
+
+
 # ──────────────────────────────────────────────────────────────────────
 # Orchestrator
 # ──────────────────────────────────────────────────────────────────────
@@ -399,6 +490,7 @@ STEPS = {
     10: ("refresh live-feed macros (Yahoo etc.)",   "async"),
     11: ("clean known-bad macro_series rows",       "async"),
     12: ("macro forecast points (per-macro models)", "async"),
+    13: ("synthesise monthly event-anchored KPI series (Phase 4)", "sync"),
 }
 
 
@@ -477,6 +569,8 @@ async def main():
                         results[step_num] = step_6_retail_kpi_catalogue(db)
                     elif step_num == 9:
                         results[step_num] = step_9_retail_kpi_observations(db)
+                    elif step_num == 13:
+                        results[step_num] = step_13_synth_kpi_series(db)
             else:
                 if step_num == 0:
                     results[step_num] = await step_0_retire_composite_kris()
