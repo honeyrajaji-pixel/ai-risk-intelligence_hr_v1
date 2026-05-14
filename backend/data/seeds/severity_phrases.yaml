@@ -1,0 +1,97 @@
+# Severity-phrase seed for the language_intensity rubric factor.
+#
+# The factor counts how loudly the source text talks about impact.
+# It is independent of sentiment polarity — a calm but emphatic
+# article ("will cripple Tier-1 capital") scores high; a strongly
+# negative but bland article ("Q3 results were disappointing")
+# scores low.
+#
+# Detection:
+#   • severity_phrases     — exact case-insensitive substring match
+#                            against the risk's title + summary.
+#   • direct_impact_claims — regex patterns (Python `re`, case-
+#                            insensitive). Allow up to ~30 chars of
+#                            text between the verb and the noun so we
+#                            catch "will cripple the Tier-1 banks"
+#                            but don't match "will reduce... 200
+#                            sentences later".
+#
+# Hits are deduplicated within a single risk so "crushing X, crushing
+# Y" counts as ONE hit. The 0-10 score curve is intentionally tempered
+# (see score_language_intensity in severity_rubric.py) so a single
+# soft-emphasis phrase doesn't drive the factor above 2/10.
+#
+# Audit posture: this list is the entire knowledge base for the
+# factor. Anyone can grep the source text for these phrases and verify
+# the score by hand. Adding or removing a phrase is a one-line PR.
+
+severity_phrases:
+  # Damage verbs with intensifying adverbs
+  - severely impact
+  - severely affect
+  - severely damage
+  - severely hit
+  - severely curtail
+  - severe blow
+  - severe losses
+  - severe stress
+  - severe disruption
+  - sharp hit
+  - sharply lower
+  - sharply higher
+  - sharply weaker
+  - major hit
+  - major blow
+  - deeply affect
+  - deeply concerning
+  - deep losses
+  - significantly damage
+  - significantly reduce
+  - significantly weaker
+  # Catastrophic / crushing register
+  - crushing impact
+  - crushing blow
+  - massive blow
+  - massive shock
+  - massive losses
+  - devastating impact
+  - devastating effect
+  - devastating blow
+  - catastrophic
+  - catastrophic losses
+  - existential threat
+  - existential risk
+  - dire consequences
+  - dire warning
+  # Acute / heavy register
+  - heavy losses
+  - heavy hit
+  - acute stress
+  - acute pressure
+  - intense pressure
+  - serious damage
+  - serious blow
+  # Collapse / crisis register
+  - market meltdown
+  - banking crisis
+  - liquidity crisis
+  - credit crunch
+  - run on the bank
+
+direct_impact_claims:
+  # Regex patterns. Each pattern must include at least one verb that
+  # claims a direct material impact. {{ .Span }} = up to 30 chars
+  # between the verb and its object so we catch normal English
+  # phrasing without sliding into unrelated sentences.
+  - "will\\s+(reduce|cut|shrink|cripple|crush|wipe out|erase|gut|tank|sink)"
+  - "will\\s+(widen|deepen|escalate|accelerate|amplify)"
+  - "will\\s+push\\s+.{1,30}\\s+(up|higher|down|lower)"
+  - "will\\s+(slash|halve|double)"
+  - "going to\\s+(hit|harm|damage|cost|cripple)"
+  - "set to\\s+(slam|hammer|cripple|tank|punish)"
+  - "expected to\\s+(slash|halve|wipe out|collapse|plunge)"
+  - "forecast(ed)?\\s+.{1,30}\\s+(drop|plunge|collapse|tumble|crash)"
+  - "facing\\s+.{1,30}\\s+(collapse|crisis|meltdown|wipeout)"
+  - "(brace|braced|bracing)\\s+for\\s+.{1,30}\\s+(collapse|crisis|hit|loss)"
+  - "(could|may)\\s+(wipe out|cripple|collapse|halve|gut)"
+  - "threatens to\\s+(cripple|collapse|wipe out|gut|tank)"

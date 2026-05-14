@@ -57,10 +57,10 @@ drivers:
         weight: 0.20
         sign: context
       entities:
-        weight: 0.25
+        weight: 0.15            # was 0.25; -0.10 to make room for language_intensity
         sign: context
       sentiment:
-        weight: 0.15
+        weight: 0.10            # was 0.15; -0.05 to make room for language_intensity
         sign: -1              # negative sentiment in supply context ↑ price; flipped via formula below
         formula: "negative_sentiment_pushes_up"
       source:
@@ -72,6 +72,9 @@ drivers:
       time:
         weight: 0.05
         sign: +1              # fresher news → larger projection
+      language_intensity:
+        weight: 0.15
+        sign: context         # direction comes from category_signs (e.g. supply-shock category → +)
     category_signs:
       operational:  +1        # supply chain disruption ↑
       climate:      +1        # refinery / hurricane outages ↑
@@ -105,10 +108,10 @@ drivers:
         weight: 0.20
         sign: context
       entities:
-        weight: 0.25
+        weight: 0.15            # was 0.25; -0.10 to make room for language_intensity
         sign: context
       sentiment:
-        weight: 0.20
+        weight: 0.15            # was 0.20; -0.05 to make room for language_intensity
         sign: -1
         formula: "negative_sentiment_pushes_up"
       source:
@@ -120,6 +123,9 @@ drivers:
       time:
         weight: 0.05
         sign: +1
+      language_intensity:
+        weight: 0.15
+        sign: context         # direction from category_signs
     category_signs:
       operational:  +1
       climate:       0
@@ -154,10 +160,10 @@ drivers:
         weight: 0.25
         sign: context
       entities:
-        weight: 0.30
+        weight: 0.20            # was 0.30; -0.10 to make room for language_intensity
         sign: context
       sentiment:
-        weight: 0.15
+        weight: 0.10            # was 0.15; -0.05 to make room for language_intensity
         sign: -1
         formula: "negative_sentiment_pushes_up"
       source:
@@ -169,6 +175,9 @@ drivers:
       time:
         weight: 0.10
         sign: +1
+      language_intensity:
+        weight: 0.15
+        sign: context         # geopolitical-rhetoric intensity matters for GPR
     category_signs:
       operational:  +1
       climate:       0
@@ -207,10 +216,10 @@ drivers:
         weight: 0.25
         sign: context
       entities:
-        weight: 0.25
+        weight: 0.15            # was 0.25; -0.10 to make room for language_intensity
         sign: context
       sentiment:
-        weight: 0.10
+        weight: 0.05            # was 0.10; -0.05 to make room for language_intensity
         sign: -1
         formula: "negative_sentiment_pushes_up"
       source:
@@ -222,6 +231,9 @@ drivers:
       time:
         weight: 0.15         # MPC is sensitive to recent data
         sign: +1
+      language_intensity:
+        weight: 0.15
+        sign: context         # emphatic inflation/credit-stress wording → tightening bias
     category_signs:
       operational:   0
       climate:       0
@@ -249,10 +261,10 @@ drivers:
         weight: 0.20
         sign: context
       entities:
-        weight: 0.20
+        weight: 0.10            # was 0.20; -0.10 to make room for language_intensity
         sign: context
       sentiment:
-        weight: 0.15
+        weight: 0.10            # was 0.15; -0.05 to make room for language_intensity
         sign: +1             # positive sentiment ↑ housing demand
       source:
         weight: 0.05
@@ -263,6 +275,9 @@ drivers:
       time:
         weight: 0.10
         sign: +1
+      language_intensity:
+        weight: 0.15
+        sign: context         # loud distress language → housing demand falls
     category_signs:
       operational:   0
       climate:      -1       # SA climate events ↓ housing (insurance pricing, displacement)
@@ -288,10 +303,10 @@ drivers:
         weight: 0.30
         sign: context
       entities:
-        weight: 0.20
+        weight: 0.10            # was 0.20; -0.10 to make room for language_intensity
         sign: context
       sentiment:
-        weight: 0.10
+        weight: 0.05            # was 0.10; -0.05 to make room for language_intensity
         sign: -1
         formula: "negative_sentiment_pushes_up"
       source:
@@ -303,6 +318,9 @@ drivers:
       time:
         weight: 0.20         # post-cat-event period is highly time-sensitive
         sign: +1
+      language_intensity:
+        weight: 0.15
+        sign: context         # cat-event coverage tends to be emphatic → reinforces tightening
     category_signs:
       operational:  +1       # cyber / terrorism losses ↑ reins demand
       climate:      +2       # cat events ↑↑ rates (double-weighted)
@@ -343,10 +361,10 @@ drivers:
         weight: 0.25
         sign: context
       entities:
-        weight: 0.20
+        weight: 0.10            # was 0.20; -0.10 to make room for language_intensity
         sign: context
       sentiment:
-        weight: 0.15
+        weight: 0.10            # was 0.15; -0.05 to make room for language_intensity
         sign: -1             # negative sentiment in growth context ↑ unemployment
         formula: "negative_sentiment_pushes_up"
       source:
@@ -358,6 +376,9 @@ drivers:
       time:
         weight: 0.10         # labour market is slow-moving — fresh signals matter
         sign: +1
+      language_intensity:
+        weight: 0.15
+        sign: context         # loud retrenchment / strike language → unemployment up
     category_signs:
       operational:  +1       # large-employer outages / strikes ↑
       climate:      +1       # SA agri/mining climate shocks ↑

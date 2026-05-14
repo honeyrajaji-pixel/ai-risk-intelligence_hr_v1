@@ -715,8 +715,16 @@ def enrich_implications_with_quant_layers(
     include_narrative: bool = True,
 ) -> dict[str, dict[str, Any]]:
     """In-place augment the legacy `implications` dict with structural,
-    analog, blend, and confidence breakdowns. The legacy direction /
-    magnitude / rationale fields are preserved for back-compat.
+    analog, human-view, bucket, blend, and confidence breakdowns. The
+    legacy direction / magnitude / rationale fields are preserved for
+    back-compat.
+
+    Phase 7 — the per-driver `Final` projection now follows the
+    bucket-aware combine:
+        Final = w_S × S + w_A × A + w_H × H_eff
+    where (w_S, w_A, w_H) come from the agreement bucket. When no
+    human view is loaded for the driver, the equation degenerates to
+    the original α=0.5 blend with no chip change.
 
     Returns the same dict for chaining.
     """
@@ -724,6 +732,8 @@ def enrich_implications_with_quant_layers(
     # quant enrichment (e.g. unit tests).
     from app.services.macro.prism_structural import score_driver as struct_score
     from app.services.macro.prism_analogs import score_driver as analog_score
+    from app.services.macro.prism_buckets import compute_bucket, min_chip
+    from app.services.macro.human_views import load_human_view
 
     for code, entry in implications.items():
         if not isinstance(entry, dict):
@@ -740,45 +750,113 @@ def enrich_implications_with_quant_layers(
 
         structural_pct = sp.projected_pct if sp is not None else None
         analog_pct = ap.projected_pct
-        blended_pct = _blend(structural_pct, analog_pct, alpha)
         is_abs_pp = bool(sp.is_absolute_pp) if sp is not None else False
 
-        # Derive direction from the BLENDED number so the legacy
-        # `direction` stays consistent with the quantified breakdown.
-        # Phase C — lowered the override threshold from 0.5 to 0.05 so
-        # the arrow always matches the projected value. The old gate
-        # meant a -0.13pp unemployment projection would still render
-        # with an "up" arrow (carrying over the LLM-stage direction),
-        # which read as a UI bug. With evidence in either layer, we
-        # trust the quant sign even for small absolute moves; truly
-        # neutral projections (~0) fall back to the legacy field.
+        # ── Human-view layer (Phase 7) ──────────────────────────────
+        hv = load_human_view(code)
+
+        # ── Agreement bucket (Phase 7) ──────────────────────────────
+        bucket_result = compute_bucket(
+            structural_pct=structural_pct,
+            analog_pct=analog_pct,
+            human_view=hv,
+            is_absolute_pp=is_abs_pp,
+        )
+
+        # ── Evidence-based confidence chip (existing logic) ────────
+        evidence_conf = _classify_confidence(structural_pct, ap, cluster)
+        evidence_chip = evidence_conf.get("chip", "amber")
+
+        # ── Bucket 1 → no auto-score, send to review ───────────────
+        if bucket_result.needs_review:
+            entry["projected_pct"] = None
+            entry["needs_review"] = True
+            entry["is_absolute_pp"] = is_abs_pp
+            entry["bucket"] = bucket_result.to_dict()
+            entry["human_view"] = hv.to_dict() if hv is not None else None
+            entry["structural"] = sp.to_dict() if sp is not None else None
+            entry["analog"] = ap.to_dict()
+            entry["blend"] = None
+            # When sending to review we still emit a chip, but use the
+            # bucket's "red" so the FE renders the right colour.
+            entry["confidence"] = {
+                "score": 0,
+                "chip": "red",
+                "reasoning": (bucket_result.reasoning or [])
+                + (evidence_conf.get("reasoning") or []),
+            }
+            # No narrative when the system isn't claiming a number.
+            entry["narrative"] = ""
+            continue
+
+        # ── Bucket-aware combine ───────────────────────────────────
+        w_s, w_a, w_h = bucket_result.w_s, bucket_result.w_a, bucket_result.w_h
+        # Treat un-fired layers as 0 in the combine — their weight has
+        # already been redistributed inside compute_bucket().
+        s_contrib = (structural_pct or 0.0) * w_s if bucket_result.fired_s else 0.0
+        a_contrib = (analog_pct or 0.0) * w_a if bucket_result.fired_a else 0.0
+        h_eff = hv.effective_h if hv is not None else 0.0
+        h_contrib = h_eff * w_h if bucket_result.fired_h else 0.0
+        blended_pct = s_contrib + a_contrib + h_contrib
+
+        # Direction override — same gate as before, but driven by the
+        # bucket-blended number.
         has_evidence = (
             (sp is not None and len(sp.contributions) >= 2)
             or ap.n_analogs_strong >= 1
             or abs(analog_pct) >= 0.1
+            or (hv is not None)
         )
         if has_evidence and abs(blended_pct) >= 0.05:
             blended_direction = "up" if blended_pct > 0 else "down"
             entry["direction"] = blended_direction
-            # Map blended magnitude to the legacy label so older
-            # consumers still see a sensible string.
             mag = abs(blended_pct)
             entry["magnitude"] = (
                 "weak" if mag < 1.0 else "moderate" if mag < 5.0 else "strong"
             )
 
-        # Attach new fields
+        # ── Attach all the layers and their breakdown ──────────────
         entry["projected_pct"] = round(blended_pct, 2)
+        entry["needs_review"] = False
         entry["is_absolute_pp"] = is_abs_pp
         entry["blend"] = {
-            "alpha_structural": alpha,
+            "alpha_structural": alpha,  # legacy field for back-compat
             "structural_pct": round(structural_pct, 2) if structural_pct is not None else None,
             "analog_pct": round(analog_pct, 2),
+            "human_pct": round(h_eff, 2) if hv is not None else None,
             "blended_pct": round(blended_pct, 2),
+            "weights": {
+                "w_s": round(w_s, 3),
+                "w_a": round(w_a, 3),
+                "w_h": round(w_h, 3),
+            },
         }
         entry["structural"] = sp.to_dict() if sp is not None else None
         entry["analog"] = ap.to_dict()
-        entry["confidence"] = _classify_confidence(structural_pct, ap, cluster)
+        entry["bucket"] = bucket_result.to_dict()
+        entry["human_view"] = hv.to_dict() if hv is not None else None
+
+        # ── Final chip — min(bucket_chip, evidence_chip) ───────────
+        if hv is None:
+            final_chip = evidence_chip
+            final_reasoning = list(evidence_conf.get("reasoning") or [])
+        else:
+            final_chip = min_chip(bucket_result.chip, evidence_chip)
+            final_reasoning = (
+                list(bucket_result.reasoning or [])
+                + list(evidence_conf.get("reasoning") or [])
+            )
+            if final_chip != bucket_result.chip:
+                final_reasoning.append(
+                    f"chip downgraded from bucket {bucket_result.bucket} ({bucket_result.chip}) "
+                    f"to {final_chip} due to weak evidence quality"
+                )
+        entry["confidence"] = {
+            "score": evidence_conf.get("score", 0),
+            "chip": final_chip,
+            "reasoning": final_reasoning,
+        }
+
         if include_narrative:
             entry["narrative"] = _llm_narrative(
                 cluster=cluster,

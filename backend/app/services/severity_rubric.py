@@ -22,23 +22,33 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 # ---------------------------------------------------------------------------
 # Weights — fixed and deliberately visible. If these drift, the band cutoffs
 # below drift with them. Sum must equal 1.00.
+#
+# v2 (Phase 7) adds `language_intensity` — counts emphatic / direct-impact
+# phrases in the source text. It is independent of `sentiment` (polarity);
+# a calm but factually severe article scores low here, while an emphatic
+# article scores high regardless of sentiment sign. The other six weights
+# were trimmed proportionally to make room. Old severity_breakdown_json
+# rows without the new factor are still readable — see `compose()`.
 # ---------------------------------------------------------------------------
 WEIGHTS: Mapping[str, float] = {
-    "category": 0.20,
-    "entities": 0.15,
-    "sentiment": 0.20,
-    "source": 0.15,
-    "geo": 0.15,
-    "time": 0.15,
+    "category": 0.18,
+    "entities": 0.13,
+    "sentiment": 0.17,
+    "source": 0.13,
+    "geo": 0.13,
+    "time": 0.14,
+    "language_intensity": 0.12,
 }
 assert abs(sum(WEIGHTS.values()) - 1.0) < 1e-6, "rubric weights must sum to 1"
 
-RUBRIC_VERSION = "rubric-v1"
+RUBRIC_VERSION = "rubric-v2"
 
 
 # ---------------------------------------------------------------------------
@@ -469,6 +479,114 @@ def score_time(title: str | None, summary: str | None) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# #7 Language intensity — counts emphatic / direct-impact phrases in the
+# source text. Independent of sentiment polarity (a calm but emphatic
+# article scores high; a strongly negative but bland article scores low).
+# Phrase list lives in data/seeds/severity_phrases.yaml so it's grep-able
+# and editable by anyone without touching code.
+# ---------------------------------------------------------------------------
+_SEVERITY_PHRASES_PATH = (
+    Path(__file__).resolve().parents[2] / "data" / "seeds" / "severity_phrases.yaml"
+)
+
+
+@lru_cache(maxsize=1)
+def _load_severity_phrases() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return (severity_phrases, direct_impact_regex_patterns) from YAML.
+
+    Result is cached. Use `reload_severity_phrases()` after editing the
+    YAML to invalidate the cache.
+    """
+    if not _SEVERITY_PHRASES_PATH.exists():
+        return tuple(), tuple()
+    try:
+        import yaml
+    except Exception:
+        return tuple(), tuple()
+    try:
+        with _SEVERITY_PHRASES_PATH.open("r", encoding="utf-8") as f:
+            doc = yaml.safe_load(f) or {}
+    except Exception:
+        return tuple(), tuple()
+    phrases = tuple(
+        str(p).strip().lower()
+        for p in (doc.get("severity_phrases") or [])
+        if str(p).strip()
+    )
+    patterns = tuple(
+        str(p).strip()
+        for p in (doc.get("direct_impact_claims") or [])
+        if str(p).strip()
+    )
+    return phrases, patterns
+
+
+def reload_severity_phrases() -> None:
+    """Invalidate the YAML cache so the next call re-reads disk."""
+    _load_severity_phrases.cache_clear()
+
+
+# Hit-count → score curve. Deliberately tempered: a single soft-emphasis
+# phrase ("sharply") only earns 2/10, not 3/10. Five or more emphatic
+# phrases caps at 10/10.
+_LANGUAGE_INTENSITY_CURVE: Mapping[int, float] = {
+    0: 0.0, 1: 2.0, 2: 4.0, 3: 6.0, 4: 8.0,
+}
+
+
+def score_language_intensity(
+    title: str | None,
+    summary: str | None,
+) -> dict:
+    """Count emphatic / direct-impact phrases in the risk's text.
+
+    Aggregation rules:
+      • Match is case-insensitive substring (for phrases) or regex
+        (for direct_impact_claims).
+      • Hits are deduplicated WITHIN a single risk — "crushing X,
+        crushing Y" counts once.
+      • Score curve: 0->0, 1->2, 2->4, 3->6, 4->8, 5+->10.
+    """
+    text = ((title or "") + " " + (summary or "")).lower()
+    if not text.strip():
+        return {
+            "score": 0.0,
+            "weight": WEIGHTS["language_intensity"],
+            "source": "rule",
+            "rationale": "no text to scan",
+        }
+
+    phrases, patterns = _load_severity_phrases()
+    hits: set[str] = set()
+    for phrase in phrases:
+        if phrase and phrase in text:
+            hits.add(phrase)
+    for pat_str in patterns:
+        try:
+            if re.search(pat_str, text, re.IGNORECASE):
+                hits.add(pat_str)
+        except re.error:
+            # Bad regex in the seed — log-worthy but should not break
+            # severity scoring. Skip silently; the rest of the list
+            # still contributes.
+            continue
+
+    n = len(hits)
+    score = _LANGUAGE_INTENSITY_CURVE.get(n, 10.0)
+    if hits:
+        sample = sorted(hits)[:3]
+        rationale = f"{n} emphatic phrase(s); e.g. {sample}"
+    else:
+        rationale = "no emphatic phrasing detected"
+    return {
+        "score": score,
+        "weight": WEIGHTS["language_intensity"],
+        "source": "rule",
+        "rationale": rationale,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Freshness — pure date math.
 # ---------------------------------------------------------------------------
 def compute_freshness_adj(published_at: datetime | None, now: datetime | None = None) -> int:
@@ -562,12 +680,13 @@ def score_risk(
     taxi/minibus bump.
     """
     components = {
-        "category":  score_category(category, vertical, subcategory),
-        "entities":  score_entities(title, summary, entities, subcategory),
-        "sentiment": score_sentiment(sentiment),
-        "source":    score_source(source_tier, source_reliability, source_name),
-        "geo":       score_geo(regions, title, summary),
-        "time":      score_time(title, summary),
+        "category":           score_category(category, vertical, subcategory),
+        "entities":           score_entities(title, summary, entities, subcategory),
+        "sentiment":          score_sentiment(sentiment),
+        "source":             score_source(source_tier, source_reliability, source_name),
+        "geo":                score_geo(regions, title, summary),
+        "time":               score_time(title, summary),
+        "language_intensity": score_language_intensity(title, summary),
     }
     fresh = compute_freshness_adj(published_at)
     return compose(components, fresh, vertical=vertical)

@@ -85,23 +85,68 @@ export interface PrismConfidence {
   reasoning: string[];
 }
 
+/** Phase 7 — analyst's human view on this driver, post-staleness. */
+export interface PrismHumanView {
+  driver_code: string;
+  human_direction: -1 | 0 | 1;
+  human_magnitude: number;       // always non-negative; sign from direction
+  conviction: "high" | "med" | "low";
+  rationale: string;
+  submitted_by: string;
+  as_of: string;                  // YYYY-MM-DD
+  age_days: number;
+  notched: boolean;
+  original_conviction: "high" | "med" | "low";
+  conviction_mult: number;
+  signed_magnitude: number;
+  effective_h: number;
+}
+
+/** Phase 7 — bucket-aware combine output. */
+export interface PrismBucket {
+  bucket: number | null;          // 1..5 when human view fired; null otherwise
+  needs_review: boolean;
+  w_s: number;
+  w_a: number;
+  w_h: number;
+  chip: "green" | "amber" | "red";
+  flags: string[];
+  reasoning: string[];
+  sign_s: number;
+  sign_a: number;
+  sign_h: number;
+  fired_s: boolean;
+  fired_a: boolean;
+  fired_h: boolean;
+}
+
 export interface PrismDriverEntry {
   direction: PrismDirection;
   magnitude: PrismMagnitude;
   rationale: string;
   // Phase 2 — quantitative layers (optional for back-compat with old briefs)
-  projected_pct?: number;
+  projected_pct?: number | null;
   is_absolute_pp?: boolean;
   blend?: {
     alpha_structural: number;
     structural_pct: number | null;
     analog_pct: number;
+    human_pct?: number | null;
     blended_pct: number;
+    weights?: {
+      w_s: number;
+      w_a: number;
+      w_h: number;
+    };
   };
   structural?: PrismStructural | null;
   analog?: PrismAnalog;
   confidence?: PrismConfidence;
   narrative?: string;
+  // Phase 7 — human-in-the-loop additions
+  human_view?: PrismHumanView | null;
+  bucket?: PrismBucket | null;
+  needs_review?: boolean;
 }
 
 export interface MacroImplications {
@@ -253,11 +298,33 @@ const CONFIDENCE_LABEL: Record<"green" | "amber" | "red", string> = {
   red:   "LOW",
 };
 
-function formatProjection(pct: number | undefined, isPp: boolean | undefined): string {
+function formatProjection(pct: number | null | undefined, isPp: boolean | undefined): string {
   if (pct == null) return "—";
   const sign = pct > 0 ? "+" : "";
   const unit = isPp ? "pp" : "%";
   return `${sign}${pct.toFixed(2)}${unit}`;
+}
+
+// Phase 7 — translate a bucket flag into a human-readable phrase.
+const BUCKET_FLAG_LABEL: Record<string, string> = {
+  size_dispute: "size dispute",
+  analyst_overrides_models: "analyst overrides models",
+  send_to_review: "send to review",
+  no_human_view: "no analyst view",
+};
+
+// Phase 7 — translate conviction into a tiny chip styling.
+const CONVICTION_STYLES: Record<"high" | "med" | "low", string> = {
+  high: "bg-slate-700/15 text-slate-700 dark:text-slate-300",
+  med:  "bg-slate-500/10 text-slate-600 dark:text-slate-400",
+  low:  "bg-muted text-muted-foreground",
+};
+
+function formatHumanSays(hv: PrismHumanView, isPp: boolean | undefined): string {
+  const unit = isPp ? "pp" : "%";
+  const arrow = hv.human_direction > 0 ? "↑" : hv.human_direction < 0 ? "↓" : "→";
+  const mag = hv.human_magnitude.toFixed(2);
+  return `Analyst: ${arrow} ${mag}${unit} · ${hv.conviction} conviction · ${hv.age_days}d old${hv.notched ? " (notched)" : ""}`;
 }
 
 function DriverRow({
@@ -273,20 +340,27 @@ function DriverRow({
 }) {
   const [expanded, setExpanded] = useState(false);
   const mag = entry.magnitude;
-  const hasQuant = entry.projected_pct != null && (entry.structural || entry.analog);
+  const needsReview = entry.needs_review === true;
+  const hasQuant = !needsReview && entry.projected_pct != null && (entry.structural || entry.analog);
   const conf = entry.confidence;
   const blend = entry.blend;
+  const hv = entry.human_view ?? null;
+  const bucket = entry.bucket ?? null;
+  // Anyone with a non-null bucket OR a needs_review row has Phase-7 data
+  // worth expanding into the 3-pane breakdown.
+  const hasPhase7 = bucket?.bucket != null || needsReview || hv != null;
+  const isExpandable = hasQuant || needsReview || hasPhase7;
 
   return (
     <div className="rounded-md border border-border/40 bg-background/40">
       {/* Compact header row — direction + label + projected number + confidence */}
       <button
         type="button"
-        onClick={() => hasQuant && setExpanded((v) => !v)}
+        onClick={() => isExpandable && setExpanded((v) => !v)}
         className={cn(
           "grid w-full items-center gap-2 px-2 py-1.5 text-left text-xs",
           "grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]",
-          hasQuant ? "cursor-pointer hover:bg-muted/30" : "cursor-default",
+          isExpandable ? "cursor-pointer hover:bg-muted/30" : "cursor-default",
         )}
       >
         <DirectionArrow d={entry.direction} />
@@ -294,9 +368,8 @@ function DriverRow({
           <span className="truncate font-medium text-foreground">{label}</span>
           {hint && <span className="text-[10px] text-muted-foreground">{hint}</span>}
         </div>
-        {/* The number — Phase 2 quantitative projection (or em-dash if absent).
-            Tone is direction-aware: e.g. -2pp on sa_unemployment is favourable
-            (green) but -2% on sa_house_price_index is harmful (red). */}
+        {/* The number — Phase 2 quantitative projection or, in Phase-7
+            bucket-1 case, a REVIEW badge instead of an auto-score. */}
         <span
           className={cn(
             "min-w-[60px] text-right text-xs font-semibold tabular-nums",
@@ -309,30 +382,41 @@ function DriverRow({
                   : "text-muted-foreground",
           )}
         >
-          {hasQuant
-            ? formatProjection(entry.projected_pct, entry.is_absolute_pp)
-            : mag ? (
-                <span className={cn("inline-flex justify-center rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide", MAGNITUDE_STYLES[mag])}>
-                  {mag}
-                </span>
-              ) : "—"}
+          {needsReview ? (
+            <span
+              className="inline-flex justify-center rounded border border-red-500/40 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-red-700 dark:text-red-400"
+              title="No two layers agree with the analyst. Auto-score suppressed; send to review."
+            >
+              REVIEW
+            </span>
+          ) : hasQuant ? (
+            formatProjection(entry.projected_pct, entry.is_absolute_pp)
+          ) : mag ? (
+            <span className={cn("inline-flex justify-center rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide", MAGNITUDE_STYLES[mag])}>
+              {mag}
+            </span>
+          ) : "—"}
         </span>
-        {/* Confidence chip — Phase 2.4 / Phase B repaint. Reads as
-            evidence quality (HIGH/MED/LOW), not as good/bad. */}
+        {/* Confidence chip — Phase 7: shows bucket number + label when
+            the human view fired (e.g. "5 / HIGH"); falls back to just
+            the evidence chip text when no bucket is present. */}
         {conf ? (
           <span
             className={cn(
-              "inline-flex items-center rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider",
+              "inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider",
               CONFIDENCE_STYLES[conf.chip],
             )}
             title={(conf.reasoning ?? []).join(" · ") || `Confidence ${conf.score}/100`}
           >
+            {bucket?.bucket != null && (
+              <span className="font-bold">{bucket.bucket}/</span>
+            )}
             {CONFIDENCE_LABEL[conf.chip]}
           </span>
         ) : (
           <span className="text-[9px] text-muted-foreground">—</span>
         )}
-        {hasQuant ? (
+        {isExpandable ? (
           expanded ? (
             <ChevronUp className="h-3 w-3 text-muted-foreground" />
           ) : (
@@ -343,18 +427,67 @@ function DriverRow({
         )}
       </button>
 
-      {/* Narrative — rendered just below the header when present, even when collapsed */}
-      {(entry.narrative || (!hasQuant && entry.rationale)) && (
-        <div className="px-2 pb-1.5 -mt-0.5">
-          <p className="text-[11px] leading-snug text-muted-foreground">
-            {entry.narrative || entry.rationale}
-          </p>
+      {/* Narrative + flag chips + analyst-says — rendered just below the
+          header when present, even when collapsed. */}
+      {(entry.narrative || (!hasQuant && entry.rationale) || hv || (bucket?.flags && bucket.flags.length > 0)) && (
+        <div className="px-2 pb-1.5 -mt-0.5 space-y-1">
+          {/* Flag chips for the bucket — "analyst overrides models", etc. */}
+          {bucket?.flags && bucket.flags.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {bucket.flags.map((f) => (
+                <span
+                  key={f}
+                  className="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300"
+                >
+                  {BUCKET_FLAG_LABEL[f] ?? f.replace(/_/g, " ")}
+                </span>
+              ))}
+            </div>
+          )}
+          {/* The model's own 1-2 line narrative. */}
+          {(entry.narrative || (!hasQuant && entry.rationale)) && (
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              {entry.narrative || entry.rationale}
+            </p>
+          )}
+          {/* Analyst-says line — single source of truth for the human
+              view in the collapsed row. Hover for the analyst's
+              rationale; click to expand the row for the full breakdown. */}
+          {hv && (
+            <p
+              className="text-[10.5px] leading-snug text-foreground/80"
+              title={hv.rationale || undefined}
+            >
+              <span className={cn(
+                "mr-1 inline-flex items-center rounded px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wider",
+                CONVICTION_STYLES[hv.conviction],
+              )}>
+                {hv.conviction}
+              </span>
+              <span className="text-foreground/90">
+                {formatHumanSays(hv, entry.is_absolute_pp)}
+              </span>
+            </p>
+          )}
         </div>
       )}
 
-      {/* Expanded — structural + analog + blend breakdown */}
-      {expanded && hasQuant && (
+      {/* Expanded — structural + analog + human view + blend breakdown.
+          Phase 7: also renders the needs_review state when bucket-1
+          fired (no auto-score; we show why). */}
+      {expanded && isExpandable && (
         <div className="space-y-2 border-t border-border/40 bg-muted/20 px-2.5 py-2 text-[11px]">
+          {/* Bucket 1 — needs_review banner (no auto-score) */}
+          {needsReview && (
+            <div className="rounded border border-red-500/30 bg-red-500/5 px-2 py-1.5 text-[10.5px] text-red-700 dark:text-red-300">
+              <p className="font-semibold uppercase tracking-wider text-[9px] mb-0.5">
+                Bucket 1 · No auto-score
+              </p>
+              {(bucket?.reasoning ?? []).map((r, i) => (
+                <p key={i} className="leading-snug">{r}</p>
+              ))}
+            </div>
+          )}
           {/* Structural reasoning */}
           {entry.structural && entry.structural.contributions.length > 0 && (
             <div>
@@ -428,17 +561,67 @@ function DriverRow({
             </div>
           )}
 
+          {/* Human view pane — Phase 7. Lives between analog and blend
+              so the reader sees Structural / Analog / Human in order. */}
+          {hv && (
+            <div>
+              <p className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span>
+                  Human view
+                  <span className="ml-1 font-normal normal-case tracking-normal text-[9px]">
+                    ({hv.conviction} · as of {hv.as_of}{hv.notched ? " · notched" : ""})
+                  </span>
+                </span>
+                <span
+                  className={cn(
+                    "font-normal normal-case tracking-normal tabular-nums",
+                    deltaToneFor(hv.signed_magnitude, code, 0.001),
+                  )}
+                >
+                  {hv.signed_magnitude > 0 ? "+" : ""}{hv.signed_magnitude.toFixed(2)}{entry.is_absolute_pp ? "pp" : "%"}
+                </span>
+              </p>
+              {hv.rationale && (
+                <p className="text-[10.5px] leading-snug text-foreground/80">
+                  {hv.rationale}
+                </p>
+              )}
+              <p className="mt-0.5 text-[9.5px] text-muted-foreground">
+                {hv.submitted_by && <span>{hv.submitted_by} · </span>}
+                effective H = signed mag × {hv.conviction_mult.toFixed(2)} ({hv.conviction} conviction)
+                = <span className="tabular-nums">{hv.effective_h > 0 ? "+" : ""}{hv.effective_h.toFixed(2)}{entry.is_absolute_pp ? "pp" : "%"}</span>
+              </p>
+            </div>
+          )}
+
           {/* Blend formula */}
-          {blend && (
+          {blend && !needsReview && (
             <div className="rounded border border-border/40 bg-background/40 px-2 py-1 text-[10.5px] text-muted-foreground">
-              <span className="font-medium">Blend:</span>{" "}
-              {blend.alpha_structural.toFixed(1)} × structural{" "}
-              ({blend.structural_pct != null ? formatProjection(blend.structural_pct, entry.is_absolute_pp) : "n/a"}){" "}
-              + {(1 - blend.alpha_structural).toFixed(1)} × analog{" "}
-              ({formatProjection(blend.analog_pct, entry.is_absolute_pp)}){" "}
-              = <strong className="text-foreground">
-                {formatProjection(blend.blended_pct, entry.is_absolute_pp)}
-              </strong>
+              {blend.weights ? (
+                <>
+                  <span className="font-medium">Blend (bucket {bucket?.bucket ?? "?"}):</span>{" "}
+                  {blend.weights.w_s.toFixed(2)} × structural{" "}
+                  ({blend.structural_pct != null ? formatProjection(blend.structural_pct, entry.is_absolute_pp) : "n/a"}){" "}
+                  + {blend.weights.w_a.toFixed(2)} × analog{" "}
+                  ({formatProjection(blend.analog_pct, entry.is_absolute_pp)}){" "}
+                  + {blend.weights.w_h.toFixed(2)} × human{" "}
+                  ({blend.human_pct != null ? formatProjection(blend.human_pct, entry.is_absolute_pp) : "n/a"}){" "}
+                  = <strong className="text-foreground">
+                    {formatProjection(blend.blended_pct, entry.is_absolute_pp)}
+                  </strong>
+                </>
+              ) : (
+                <>
+                  <span className="font-medium">Blend:</span>{" "}
+                  {blend.alpha_structural.toFixed(1)} × structural{" "}
+                  ({blend.structural_pct != null ? formatProjection(blend.structural_pct, entry.is_absolute_pp) : "n/a"}){" "}
+                  + {(1 - blend.alpha_structural).toFixed(1)} × analog{" "}
+                  ({formatProjection(blend.analog_pct, entry.is_absolute_pp)}){" "}
+                  = <strong className="text-foreground">
+                    {formatProjection(blend.blended_pct, entry.is_absolute_pp)}
+                  </strong>
+                </>
+              )}
             </div>
           )}
 

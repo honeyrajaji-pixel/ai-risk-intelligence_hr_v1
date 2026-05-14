@@ -171,6 +171,13 @@ def _resolve_sign(
         if not nonzero:
             return 0
         return 1 if sum(nonzero) >= 0 else -1
+    # Phase 7 — language_intensity is an emphasis multiplier. Direction
+    # is inherited from the cluster's primary category (loud article on
+    # a credit-stress cluster reinforces the credit-stress direction
+    # the category already encoded). Same convention as the category
+    # component itself.
+    if component == "language_intensity" and primary_category:
+        return int(driver_cfg.get("category_signs", {}).get(primary_category, 0))
     return 0
 
 
@@ -292,6 +299,8 @@ def score_driver(driver_code: str, cluster: dict) -> StructuralProjection | None
             label = "Recency"
         elif component == "entities":
             label = "Entities (rubric weight)"
+        elif component == "language_intensity":
+            label = "Language intensity"
         else:
             label = component.title()
         contributions.append(StructuralContribution(

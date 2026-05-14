@@ -1,0 +1,125 @@
+# Human-view layer — per-driver analyst directional view.
+#
+# This file is the single source of truth for the analyst's view on each
+# macro driver. The Prism bucket-aware combine consumes it as a third
+# input (alongside structural reasoning and historic analogs) and
+# weights it by the agreement bucket (see Phase 3 of the methodology).
+#
+# Schema per driver block:
+#   human_direction : -1 (down), 0 (flat), +1 (up)
+#   human_magnitude : signed unit-matched magnitude. Convention matches
+#                     prism_sensitivity.yaml's analog_cap:
+#                       • absolute-pp drivers (sarb_repo, sa_unemployment)
+#                           → percentage POINTS (0.50 = 50bps)
+#                       • % drivers (usd_zar, gpr_index, hpi, etc.)
+#                           → relative %                 (5    = 5%)
+#                     The number is always POSITIVE — the sign comes
+#                     from human_direction.
+#   conviction      : high | med | low — scales H_d in the combine
+#                       high → 1.0, med → 0.7, low → 0.4
+#   rationale       : free-text. Shown on the cluster card hover.
+#   submitted_by    : optional. Multi-analyst setups can carry this for
+#                     audit. Single-analyst desks can leave empty.
+#   as_of           : ISO date (YYYY-MM-DD). REQUIRED. Staleness:
+#                       ≤ 14 days → use as written
+#                       15-60 days → conviction drops one notch
+#                       > 60 days → view treated as absent
+#
+# Per-driver views are cluster-AGNOSTIC in v1. The analyst's `sarb_repo`
+# view applies to EVERY cluster's `sarb_repo` projection regardless of
+# theme. v2 will add an optional `cluster_filter: { category, entity,
+# region }` block so theme-conditional views can be expressed. See
+# §11 of CLUSTERING_AND_PRISM_METHODOLOGY.md.
+#
+# These seed views were curated against the SA macro environment as of
+# 2026-05-01 by the SA macro analyst desk. To deactivate a view, leave
+# the block empty (`{}`) — the combine falls back to the existing
+# α-blend with no human signal.
+
+views:
+
+  # ── SARB Repo — dovish (cutting cycle in progress) ────────────────
+  sarb_repo:
+    human_direction: -1            # cut
+    human_magnitude: 0.50          # 50bps over the 3M horizon
+    conviction: med
+    rationale: >
+      Core CPI is decelerating below 5%; SARB signaled comfort at the
+      March MPC. Expect another 50bps trim by September. Risk to view:
+      a sharp ZAR move on China growth disappointment could pause cuts.
+    submitted_by: sa_macro_desk
+    as_of: "2026-05-01"
+
+  # ── USD/ZAR — modest weakening on China + carry compression ──────
+  usd_zar:
+    human_direction: +1            # ZAR weaker (USD/ZAR up)
+    human_magnitude: 5             # 5% over 3M
+    conviction: med
+    rationale: >
+      Carry compressing as SARB cuts; soft Chinese commodity demand
+      removes a key support for ZAR. Expect drift toward 20.00. Risk:
+      EM-wide risk-off would amplify the move materially beyond +5%.
+    submitted_by: sa_macro_desk
+    as_of: "2026-05-01"
+
+  # ── SA Unemployment — flat, no near-term catalyst ────────────────
+  sa_unemployment:
+    human_direction: 0             # flat
+    human_magnitude: 0.0
+    conviction: low
+    rationale: >
+      Labour market is a lagging indicator and no near-term Q2/Q3
+      catalyst is visible. Expect QLFS prints around 32% +/- 0.2pp.
+    submitted_by: sa_macro_desk
+    as_of: "2026-05-01"
+
+  # ── SA House Price Index — weak, structural affordability ─────────
+  sa_house_price_index:
+    human_direction: -1            # HPI prints another negative quarter
+    human_magnitude: 2             # -2% over 3M
+    conviction: high
+    rationale: >
+      Affordability deeply stretched. Transfer volumes weak in JHB/CPT.
+      Lightstone HPI prints have been negative four quarters running.
+      Expect another -1.5 to -2.5% print by end-Q3 2026.
+    submitted_by: sa_macro_desk
+    as_of: "2026-05-01"
+
+  # ── GPR Index — elevated but no major escalation catalyst ────────
+  gpr_index:
+    human_direction: +1            # ticks up
+    human_magnitude: 8             # 8% — moderate uptick
+    conviction: low
+    rationale: >
+      US election year keeps a risk premium bid; ME tensions periodic
+      but contained. No major escalation catalyst priced. Conviction
+      LOW because the index is mechanical and can swing on a single
+      headline.
+    submitted_by: sa_macro_desk
+    as_of: "2026-05-01"
+
+  # ── Brent Crude — range-bound, mild upside bias ──────────────────
+  brent_crude:
+    human_direction: +1            # mild rise
+    human_magnitude: 5             # 5% to mid-$90s
+    conviction: med
+    rationale: >
+      OPEC+ discipline holding into peak summer driving demand. ME
+      risk premium intact but not escalating. Expect $90-95 range
+      with upside skew. Downside risk: aggressive Chinese demand
+      softening would push back to mid-$80s.
+    submitted_by: sa_macro_desk
+    as_of: "2026-05-01"
+
+  # ── Global Reins Pricing — hardening continues ───────────────────
+  global_reins_index:
+    human_direction: +1            # rates firm
+    human_magnitude: 7             # 7% YoY gains continue
+    conviction: high
+    rationale: >
+      2024-25 cat-event memory still fresh in the broker market;
+      capacity tight at the 1/6 renewals. Lloyd's syndicates
+      pushing rate. Expect another 6-8% YoY across the major
+      property/cat classes.
+    submitted_by: sa_macro_desk
+    as_of: "2026-05-01"

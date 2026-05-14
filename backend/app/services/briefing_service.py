@@ -254,6 +254,7 @@ def generate_intelligence_brief(db: Session, region: str | None = None, domain: 
 # can render the breakdown in a consistent order across clusters.
 _RUBRIC_COMPONENTS: tuple[str, ...] = (
     "category", "entities", "sentiment", "source", "geo", "time",
+    "language_intensity",
 )
 
 
