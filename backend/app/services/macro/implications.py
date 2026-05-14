@@ -63,13 +63,15 @@ DRIVER_CODES_BY_VERTICAL: dict[str, tuple[str, ...]] = {
         "usd_zar",
         "global_reins_index",
     ),
-    # Retail banking T1 shockables: 5 codes mirroring the Domain.default_t1_codes_json
-    # row in the DB. gpr_index is the 5th — relevant because EM risk-off via
-    # geopolitical shocks transmits to ZAR, term premia and consumer-credit cost.
+    # Retail banking T1 shockables: 6 codes. gpr_index is included because
+    # EM risk-off via geopolitical shocks transmits to ZAR, term premia and
+    # consumer-credit cost. CPI added in Phase 8 — directly drives the
+    # affordability story and the SARB reaction function (Taylor rule).
     "retail_banking": (
         "sarb_repo",
         "sa_house_price_index",
         "sa_unemployment",
+        "sa_cpi_yoy",
         "usd_zar",
         "gpr_index",
     ),
@@ -92,6 +94,7 @@ _DRIVER_LABELS: dict[str, str] = {
     "sarb_repo": "SARB repo rate",
     "sa_house_price_index": "SA house price index",
     "sa_unemployment": "SA unemployment rate",
+    "sa_cpi_yoy": "SA CPI year-on-year",
 }
 
 # SA is the only region we support today; the region config is data-driven
@@ -276,6 +279,7 @@ _DIRECTION_HINTS: dict[str, str] = {
     "usd_zar": "up = ZAR weaker",
     "sarb_repo": "up = SARB raises repo (tightening)",
     "sa_unemployment": "up = unemployment rises",
+    "sa_cpi_yoy": "up = inflation rises (additive pp)",
     "sa_house_price_index": "up = HPI rises",
 }
 

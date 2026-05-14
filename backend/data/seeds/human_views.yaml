@@ -111,6 +111,25 @@ views:
     submitted_by: sa_macro_desk
     as_of: "2026-05-01"
 
+  # ── SA CPI YoY — modest cooling expected ─────────────────────────
+  # Headline CPI has come down from a 7.5% peak in 2022-23 to ~5% in
+  # early 2026. Analyst expects continued modest decline on base
+  # effects + ZAR stability + soft commodity demand, but conviction
+  # is LOW because CPI is volatile and a fresh oil/FX shock can
+  # reverse the trend within one print.
+  sa_cpi_yoy:
+    human_direction: -1            # cool
+    human_magnitude: 0.50          # -50bps over 3M (e.g. 5.0% -> 4.5%)
+    conviction: low
+    rationale: >
+      Headline disinflation continues on base effects and soft
+      commodity backdrop; core CPI tracking near 4.5%. Risks two-way:
+      ZAR weakening or fresh oil shock would push CPI back above
+      target midpoint. Conviction LOW given the volatility of monthly
+      prints.
+    submitted_by: sa_macro_desk
+    as_of: "2026-05-01"
+
   # ── Global Reins Pricing — hardening continues ───────────────────
   global_reins_index:
     human_direction: +1            # rates firm

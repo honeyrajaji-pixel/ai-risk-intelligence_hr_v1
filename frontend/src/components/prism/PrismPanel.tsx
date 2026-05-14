@@ -187,6 +187,7 @@ const DRIVER_META_BY_VERTICAL: Record<string, { code: string; label: string; hin
   ],
   retail_banking: [
     { code: "sarb_repo",            label: "SARB Repo Rate",    hint: "additive pp (e.g. +1.5 = 150bp hike)" },
+    { code: "sa_cpi_yoy",           label: "SA CPI (YoY)",      hint: "additive pp (e.g. +2.0 = +200bps YoY)" },
     { code: "sa_house_price_index", label: "SA House Prices",   hint: "% y/y" },
     { code: "sa_unemployment",      label: "SA Unemployment",   hint: "additive pp jump" },
     { code: "usd_zar",              label: "USD/ZAR",           hint: "up = ZAR weaker" },
@@ -215,6 +216,10 @@ const MAGNITUDE_DEFAULT_PCT: Record<string, Record<Exclude<PrismMagnitude, null>
   sa_house_price_index:   { weak: 3,    moderate: 8,   strong: 15  },  // index → % relative
   // sa_unemployment is in `percent` units → additive percentage-point jump.
   sa_unemployment:        { weak: 0.5,  moderate: 1.5, strong: 3.0 },
+  // Phase 8 — sa_cpi_yoy in `percent` units → additive percentage-point move.
+  // Calibration: 100bps = weak (one SARB hike worth of inflation), 300bps =
+  // moderate (Russia-Ukraine 2022-like), 500bps = strong (oil-shock severe).
+  sa_cpi_yoy:             { weak: 1.0,  moderate: 3.0, strong: 5.0 },
 };
 
 function prefillMagnitudePct(code: string, entry: PrismDriverEntry): number {
@@ -241,6 +246,7 @@ const MACRO_DIRECTION: Record<string, "higher_is_better" | "higher_is_worse"> = 
   global_reins_index: "higher_is_worse",
   sarb_repo: "higher_is_worse",
   sa_unemployment: "higher_is_worse",
+  sa_cpi_yoy: "higher_is_worse",            // rising inflation = harmful for the book
   // Asset / wealth macros — higher = better
   sa_house_price_index: "higher_is_better",
 };

@@ -32,6 +32,7 @@
 #   sa_house_price_index: max plausible 3-month structural move ±10%
 #   global_reins_index: max plausible 3-month structural move ±15%
 #   sa_unemployment:    max plausible 3-month structural move ±1.5pp (absolute, see notes)
+#   sa_cpi_yoy:         max plausible 3-month structural move ±5pp (absolute, see notes)
 
 defaults:
   alpha_structural_vs_analog: 0.5   # blend weight (1.0 = pure structural, 0.0 = pure analog)
@@ -399,3 +400,63 @@ drivers:
       - { match: ["National Treasury", "Finance Minister"], sign: +1, weight: 0.05, rationale: "Fiscal contraction / public-sector freeze ↑" }
       - { match: ["mining", "manufacturing"],          sign: +1, weight: 0.05, rationale: "Sector-specific stress ↑ joblessness" }
       - { match: ["Stats SA", "QLFS"],                 sign: 0,  weight: 0.0,  rationale: "Data source — direction depends on framing" }
+
+  # ── SA CPI Year-on-Year (percentage points absolute) ───────────────
+  # Like sarb_repo and sa_unemployment, sa_cpi_yoy is a percentage and
+  # the simulator treats shock deltas as additive percentage points
+  # (so +2.0 = +200bps YoY inflation). A 3-month structural projection
+  # past ±3pp is rare; ±5pp would be a severe oil/FX shock.
+  #
+  # Sign convention: POSITIVE contribution = CPI RISES (bad for
+  # consumers and for the bank's affordability metrics; SARB will
+  # respond with rate hikes).
+  sa_cpi_yoy:
+    magnitude_scale: 5.0      # pp not %
+    analog_cap: 8.0           # ±8pp ceiling on single-analog observed
+    is_absolute_pp: true
+    components:
+      category:
+        weight: 0.20
+        sign: context
+      entities:
+        weight: 0.15
+        sign: context
+      sentiment:
+        weight: 0.10
+        sign: -1
+        formula: "negative_sentiment_pushes_up"
+      source:
+        weight: 0.05
+        sign: +1
+      geo:
+        weight: 0.20
+        sign: context
+      time:
+        weight: 0.15           # CPI prints monthly — recency matters
+        sign: +1
+      language_intensity:
+        weight: 0.15
+        sign: context           # loud cost-of-living language → inflation up
+    category_signs:
+      operational:  0          # logistics disruption is indirect
+      climate:     +1          # drought, heatwaves push food/energy CPI
+      market:      +1          # commodity / FX shocks push imported CPI
+      regulatory:  +1          # admin price hikes, VAT changes, fuel levy
+      credit:       0          # credit cycle is downstream of CPI, not driver
+      cyber:        0
+      fraud:        0
+      model:        0
+    geo_signs:
+      "South Africa":     +1
+      "United States":    +1   # Fed-driven USD strength → ZAR weakness → SA CPI
+      "Middle East":      +1   # oil supply shocks
+      "Emerging Markets": +1
+      "China":             0   # mixed — demand-pull or supply-push
+    entity_triggers:
+      - { match: ["OPEC", "OPEC+", "Saudi Aramco"],    sign: +1, weight: 0.08, rationale: "Oil price → SA fuel pump → CPI" }
+      - { match: ["Eskom"],                              sign: +1, weight: 0.10, rationale: "Load shedding raises producer costs → CPI" }
+      - { match: ["fuel levy", "petrol price"],          sign: +1, weight: 0.08, rationale: "Direct fuel CPI passthrough" }
+      - { match: ["drought", "agricultural shortage"],   sign: +1, weight: 0.10, rationale: "Food inflation surge" }
+      - { match: ["SARS", "VAT"],                        sign: +1, weight: 0.06, rationale: "Admin price / tax hike" }
+      - { match: ["SARB", "MPC"],                        sign: -1, weight: 0.06, rationale: "Hawkish SARB anchors expectations down (with lag)" }
+      - { match: ["Stats SA", "StatsSA"],                sign: 0,  weight: 0.0,  rationale: "Data source — direction depends on framing" }

@@ -85,7 +85,7 @@ variables:
     unit: percent
     cadence: monthly
     source_adapter: statssa:P0141
-    is_user_shockable: false
+    is_user_shockable: true     # Phase 8 — promoted to a first-class Prism driver
     description: >
       Statistics South Africa CPI headline year-on-year inflation (release P0141).
       The SARB's anchor for monetary policy and a key driver of insurance
