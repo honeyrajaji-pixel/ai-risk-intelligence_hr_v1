@@ -472,6 +472,22 @@ def step_13_synth_kpi_series(db: SyncSession) -> dict:
     return {"series": len(plan), "rows_inserted": total, "months_per_series": len(months)}
 
 
+def step_14_fit_transmission(db: SyncSession) -> dict:
+    """Phase 5 — fit Global -> SA macro regressions on macro_links.
+
+    For every (driver.scope='global', target.scope='local') macro_links
+    row, fits OLS with lag selection and log-difference option, writes
+    back `elasticity_fitted`, `fit_r2`, `fit_sample_n`, `fit_method`
+    (full equation string), `last_fitted_at`. Curated elasticities
+    untouched. Idempotent.
+    """
+    from app.services.macro.transmission_fit import fit_all_global_to_local
+    results = fit_all_global_to_local(db)
+    ok = sum(1 for r in results if not r.get("skipped"))
+    skipped = sum(1 for r in results if r.get("skipped"))
+    return {"fitted": ok, "skipped": skipped, "total": len(results)}
+
+
 # ──────────────────────────────────────────────────────────────────────
 # Orchestrator
 # ──────────────────────────────────────────────────────────────────────
@@ -491,6 +507,7 @@ STEPS = {
     11: ("clean known-bad macro_series rows",       "async"),
     12: ("macro forecast points (per-macro models)", "async"),
     13: ("synthesise monthly event-anchored KPI series (Phase 4)", "sync"),
+    14: ("fit Global -> SA macro transmission regressions (Phase 5)", "sync"),
 }
 
 
@@ -571,6 +588,8 @@ async def main():
                         results[step_num] = step_9_retail_kpi_observations(db)
                     elif step_num == 13:
                         results[step_num] = step_13_synth_kpi_series(db)
+                    elif step_num == 14:
+                        results[step_num] = step_14_fit_transmission(db)
             else:
                 if step_num == 0:
                     results[step_num] = await step_0_retire_composite_kris()
