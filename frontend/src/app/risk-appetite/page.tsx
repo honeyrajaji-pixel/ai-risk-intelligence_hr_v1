@@ -130,22 +130,22 @@ function unitSuffix(unit: string): string {
   return "";
 }
 
+// Phase 9 — five-bucket category model. Order follows the credit-book
+// journey: acquire → early stress → default → recover → capitalise.
 const KPI_CATEGORY_ORDER = [
-  "Acquisition",
-  "Performance",
-  "Arrears",
-  "NPL",
-  "Recovery",
-  "Profitability",
+  "Customer Acquisition",
+  "Early Risk Indicators",
+  "Default Risk",
+  "Collections and Recovery",
+  "Capital and Provisioning",
 ];
 
 const KPI_CATEGORY_DESCRIPTIONS: Record<string, string> = {
-  Acquisition: "Inbound applications, approvals, take-up.",
-  Performance: "Book growth and volume movement.",
-  Arrears: "Early-stage delinquency (30/60/90 DPD).",
-  NPL: "Non-performing loans + loss outcomes.",
-  Recovery: "Cures, debt-counselling inflows.",
-  Profitability: "Coverage, cost ratio, return on risk capital.",
+  "Customer Acquisition":     "Applications, approvals, take-up, portfolio volume growth.",
+  "Early Risk Indicators":    "First-payment defaults, 30/60 DPD — early-stage delinquency signals.",
+  "Default Risk":             "90+ DPD, NPL ratio, loan-loss ratio — confirmed default outcomes.",
+  "Collections and Recovery": "Cures back to performing, debt-counselling inflows.",
+  "Capital and Provisioning": "ECL coverage, cost-to-income, return on risk capital.",
 };
 
 // ─── EditableValue (preserved from prior page) ───────────────────────

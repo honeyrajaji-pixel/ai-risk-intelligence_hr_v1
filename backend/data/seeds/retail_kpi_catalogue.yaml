@@ -1,7 +1,15 @@
 # Retail-banking portfolio KPI catalogue.
 #
-# 15 KPIs across the credit-book journey: Acquisition → Performance →
-# Arrears → NPL → Recovery → Profitability. Each row carries:
+# 15 KPIs across the credit-book journey. Phase 9 rename: the five
+# category buckets used team-wide are now:
+#   • Customer Acquisition
+#   • Early Risk Indicators
+#   • Default Risk
+#   • Collections and Recovery
+#   • Capital and Provisioning
+# (Slugs intentionally unchanged — only the human-readable category
+# label moves. Mapping is preserved on every dashboard, group-by, and
+# heatmap.) Each row carries:
 #   * min_acceptable / max_acceptable — the bounds of the acceptable band
 #   * direction — higher_is_better | lower_is_better
 #   * product_applicability — list of product slugs (empty = all products)
@@ -15,10 +23,10 @@
 # observation data arrives.
 
 kpis:
-  # ── Acquisition ─────────────────────────────────────────────────────
+  # ── Customer Acquisition ────────────────────────────────────────────
   - slug: total_applications
     name: Total Applications
-    category_group: Acquisition
+    category_group: Customer Acquisition
     description: Inbound credit applications submitted (count) over the reporting window.
     unit: count
     direction: higher_is_better
@@ -30,7 +38,7 @@ kpis:
 
   - slug: approval_rate
     name: Approval Rate
-    category_group: Acquisition
+    category_group: Customer Acquisition
     description: Approved / total applications. Risk-weighted credit-policy throughput.
     unit: percent
     direction: higher_is_better
@@ -42,7 +50,7 @@ kpis:
 
   - slug: take_up_rate
     name: Take Up Rate
-    category_group: Acquisition
+    category_group: Customer Acquisition
     description: Customers accepting the approved offer / total approved offers.
     unit: percent
     direction: higher_is_better
@@ -54,7 +62,7 @@ kpis:
 
   - slug: portfolio_growth_pct
     name: Portfolio Growth % (Volume)
-    category_group: Performance
+    category_group: Customer Acquisition
     description: Year-on-year growth in outstanding book volume.
     unit: percent
     direction: higher_is_better
@@ -64,10 +72,10 @@ kpis:
     display_order: 40
     composition_kind: direct_signal
 
-  # ── Arrears / early-stage delinquency ───────────────────────────────
+  # ── Early Risk Indicators ───────────────────────────────────────────
   - slug: first_payment_default_3m
     name: First Payment Default (3M)
-    category_group: Arrears
+    category_group: Early Risk Indicators
     description: Loans where the first scheduled payment was missed and remains unpaid 3M after disbursement.
     unit: percent
     direction: lower_is_better
@@ -79,7 +87,7 @@ kpis:
 
   - slug: arrears_30dpd_6m
     name: 30 DPD @ 6M
-    category_group: Arrears
+    category_group: Early Risk Indicators
     description: Share of book 30+ days past due, measured at 6 months on book.
     unit: percent
     direction: lower_is_better
@@ -91,7 +99,7 @@ kpis:
 
   - slug: arrears_60dpd_6m
     name: 60 DPD @ 6M
-    category_group: Arrears
+    category_group: Early Risk Indicators
     description: Share of book 60+ days past due, measured at 6 months on book.
     unit: percent
     direction: lower_is_better
@@ -101,9 +109,10 @@ kpis:
     display_order: 70
     composition_kind: aggregate_of_micros
 
+  # ── Default Risk ────────────────────────────────────────────────────
   - slug: arrears_90dpd_6m
     name: 90 DPD @ 6M
-    category_group: Arrears
+    category_group: Default Risk
     description: Share of book 90+ days past due, measured at 6 months on book.
     unit: percent
     direction: lower_is_better
@@ -113,10 +122,9 @@ kpis:
     display_order: 80
     composition_kind: aggregate_of_micros
 
-  # ── NPL / loss ──────────────────────────────────────────────────────
   - slug: npl_ratio_90dpd_12m
     name: NPL Ratio (90DPD @ 12M)
-    category_group: NPL
+    category_group: Default Risk
     description: Non-performing loans (90+ DPD measured at 12 months on book) / total exposure.
     unit: percent
     direction: lower_is_better
@@ -128,7 +136,7 @@ kpis:
 
   - slug: loan_loss_ratio
     name: Loan Loss Ratio (LLR)
-    category_group: NPL
+    category_group: Default Risk
     description: Net write-offs / average outstanding book over the reporting window.
     unit: percent
     direction: lower_is_better
@@ -138,10 +146,10 @@ kpis:
     display_order: 100
     composition_kind: aggregate_of_micros
 
-  # ── Recovery ────────────────────────────────────────────────────────
+  # ── Collections and Recovery ────────────────────────────────────────
   - slug: cure_pct_portfolio
     name: Cure % Portfolio
-    category_group: Recovery
+    category_group: Collections and Recovery
     description: Non-performing accounts moving back to up-to-date (cures to UTD) within the cycle.
     unit: percent
     direction: higher_is_better
@@ -153,7 +161,7 @@ kpis:
 
   - slug: debt_counselling_inflows_pct
     name: Debt Counselling Inflows (% of Portfolio)
-    category_group: Recovery
+    category_group: Collections and Recovery
     description: Accounts entering NCR debt-review process as a share of the total portfolio.
     unit: percent
     direction: lower_is_better
@@ -163,10 +171,10 @@ kpis:
     display_order: 120
     composition_kind: direct_signal
 
-  # ── Profitability / capital ─────────────────────────────────────────
+  # ── Capital and Provisioning ────────────────────────────────────────
   - slug: ecl_coverage
     name: ECL Coverage
-    category_group: Profitability
+    category_group: Capital and Provisioning
     description: IFRS-9 expected credit loss provision / total exposure. Higher coverage with a healthy book signals over-reserving; lower coverage means the book is performing.
     unit: percent
     direction: lower_is_better
@@ -178,7 +186,7 @@ kpis:
 
   - slug: cost_to_income
     name: Cost-to-Income Ratio
-    category_group: Profitability
+    category_group: Capital and Provisioning
     description: Operating expenses / operating income for the retail book.
     unit: percent
     direction: lower_is_better
@@ -190,7 +198,7 @@ kpis:
 
   - slug: rorc
     name: Return on Risk Capital (RoRC)
-    category_group: Profitability
+    category_group: Capital and Provisioning
     description: Net profit / risk-weighted capital allocated to the retail book.
     unit: percent
     direction: higher_is_better
