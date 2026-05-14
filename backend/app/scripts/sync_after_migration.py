@@ -488,6 +488,22 @@ def step_14_fit_transmission(db: SyncSession) -> dict:
     return {"fitted": ok, "skipped": skipped, "total": len(results)}
 
 
+def step_15_fit_kpi(db: SyncSession) -> dict:
+    """Phase 6 — fit SA macro -> KPI regressions on macro_kpi_links.
+
+    Uses the Phase 4 synthesised monthly KPI observations (averaged
+    across products per month) as the dependent variable. OLS with
+    lag selection + log-diff option. Writes back into
+    macro_kpi_links.elasticity_fitted / fit_r2 / fit_sample_n /
+    fit_method (full equation string). Idempotent.
+    """
+    from app.services.macro.kpi_fit import fit_all_macro_to_kpi
+    results = fit_all_macro_to_kpi(db)
+    ok = sum(1 for r in results if not r.get("skipped"))
+    skipped = sum(1 for r in results if r.get("skipped"))
+    return {"fitted": ok, "skipped": skipped, "total": len(results)}
+
+
 # ──────────────────────────────────────────────────────────────────────
 # Orchestrator
 # ──────────────────────────────────────────────────────────────────────
@@ -508,6 +524,7 @@ STEPS = {
     12: ("macro forecast points (per-macro models)", "async"),
     13: ("synthesise monthly event-anchored KPI series (Phase 4)", "sync"),
     14: ("fit Global -> SA macro transmission regressions (Phase 5)", "sync"),
+    15: ("fit SA macro -> KPI regressions (Phase 6)", "sync"),
 }
 
 
@@ -590,6 +607,8 @@ async def main():
                         results[step_num] = step_13_synth_kpi_series(db)
                     elif step_num == 14:
                         results[step_num] = step_14_fit_transmission(db)
+                    elif step_num == 15:
+                        results[step_num] = step_15_fit_kpi(db)
             else:
                 if step_num == 0:
                     results[step_num] = await step_0_retire_composite_kris()
