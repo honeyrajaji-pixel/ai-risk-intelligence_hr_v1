@@ -226,10 +226,12 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
     scenarios,
     shocks,
     horizonMonths,
+    elasticityMode,
     running,
     setShock,
     clearShock,
     setHorizon,
+    setElasticityMode,
     applyTemplate,
     runShock,
   } = useMacroShockStore()
@@ -263,6 +265,48 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
               )}
             >
               {h === 3 ? "3M" : h === 6 ? "6M" : h === 12 ? "1Y" : "2Y"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Phase 7 — Curated vs Fitted elasticity toggle. Default 'auto'
+          uses the per-edge blend_weight_curated as configured in the
+          seed; 'curated' forces the cascade to use hand-set
+          elasticities only; 'fitted' forces regression-derived
+          elasticities (with curated fall-back where fitted is NULL). */}
+      <div className="rounded-md border border-border/60 bg-muted/30 px-2.5 py-2">
+        <div className="mb-1 flex items-center justify-between">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Elasticity mode
+          </span>
+          <span
+            className="text-[9px] uppercase tracking-wider text-muted-foreground/70"
+            title="auto = seed weights | curated = hand-set | fitted = regression-derived"
+          >
+            ?
+          </span>
+        </div>
+        <div className="inline-flex w-full rounded-md border border-border bg-background p-0.5">
+          {(["auto", "curated", "fitted"] as const).map((m) => (
+            <button
+              key={m}
+              onClick={() => setElasticityMode(m)}
+              className={cn(
+                "flex-1 rounded px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider transition-colors",
+                elasticityMode === m
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+              title={
+                m === "auto"
+                  ? "Use per-edge seed weight (blend_weight_curated)"
+                  : m === "curated"
+                    ? "Force curated elasticities only (hand-set)"
+                    : "Force fitted regression coefficients (fall back to curated when null)"
+              }
+            >
+              {m}
             </button>
           ))}
         </div>

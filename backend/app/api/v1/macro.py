@@ -178,6 +178,14 @@ class ShockRunRequest(BaseModel):
     # on historical runs, even if the source cluster regenerates later.
     source_type: str | None = None
     source_snapshot_json: dict | None = None
+    # Phase 7 — Curated/Fitted toggle. "auto" keeps the per-edge
+    # blend_weight_curated; "curated" forces the cascade to use curated
+    # elasticities only; "fitted" forces fitted (with curated fall-back
+    # where fitted is NULL).
+    elasticity_mode: str = Field(
+        "auto", pattern="^(auto|curated|fitted)$",
+        description="Phase 7 toggle: auto | curated | fitted",
+    )
 
 
 class ShockScenarioOut(BaseModel):
@@ -930,6 +938,7 @@ async def run_shock_endpoint(
                 shocks=shocks_dict,
                 horizon_months=payload.horizon_months,
                 domain_slug=payload.domain_slug,
+                elasticity_mode=payload.elasticity_mode,
             )
         finally:
             sdb.close()

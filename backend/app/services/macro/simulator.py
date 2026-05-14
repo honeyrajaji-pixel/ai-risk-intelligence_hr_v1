@@ -52,6 +52,23 @@ def _effective_elasticity(curated: float, fitted: float | None, weight: float) -
     return w * curated + (1.0 - w) * fitted
 
 
+# Phase 7 — global elasticity-mode toggle. Overrides the per-edge
+# `blend_weight_curated` at run time so the analyst can flip the entire
+# cascade to "Curated" (curated only) or "Fitted" (fitted only, fall
+# back to curated where fitted is NULL). Default `auto` uses the
+# per-edge weight as configured in the seed.
+ElasticityMode = str  # "curated" | "fitted" | "auto"
+
+
+def _resolve_weight(weight: float, mode: ElasticityMode) -> float:
+    """Apply the Phase 7 mode override to a per-edge blend weight."""
+    if mode == "curated":
+        return 1.0
+    if mode == "fitted":
+        return 0.0
+    return weight  # "auto" or anything else — leave alone
+
+
 def _elasticity_uncertainty(
     fitted: float | None,
     fit_r2: float | None,
@@ -151,6 +168,7 @@ def run_shock(
     domain_slug: str = "insurance",
     periods: list[int] | None = None,
     damping_per_period: float = 0.9,
+    elasticity_mode: ElasticityMode = "auto",
 ) -> dict[str, Any]:
     """Run one shock scenario through the cascade and return results.
 
@@ -255,7 +273,7 @@ def run_shock(
                 effective = _effective_elasticity(
                     link.elasticity_curated,
                     link.elasticity_fitted,
-                    link.blend_weight_curated,
+                    _resolve_weight(link.blend_weight_curated, elasticity_mode),
                 )
                 se = _elasticity_uncertainty(
                     link.elasticity_fitted, link.fit_r2, link.fit_sample_n
@@ -284,7 +302,7 @@ def run_shock(
             effective = _effective_elasticity(
                 link.elasticity_curated,
                 link.elasticity_fitted,
-                link.blend_weight_curated,
+                _resolve_weight(link.blend_weight_curated, elasticity_mode),
             )
             se = _elasticity_uncertainty(
                 link.elasticity_fitted, link.fit_r2, link.fit_sample_n
@@ -466,7 +484,7 @@ def _compute_kpi_cascade(
             effective = _effective_elasticity(
                 link.elasticity_curated,
                 link.elasticity_fitted,
-                link.blend_weight_curated,
+                _resolve_weight(link.blend_weight_curated, elasticity_mode),
             )
             se = _elasticity_uncertainty(
                 link.elasticity_fitted, link.fit_r2, link.fit_sample_n

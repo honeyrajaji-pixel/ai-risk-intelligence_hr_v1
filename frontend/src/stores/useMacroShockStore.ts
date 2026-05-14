@@ -282,6 +282,7 @@ interface MacroShockState {
   // User input
   shocks: Record<string, number>;
   horizonMonths: number;
+  elasticityMode: "auto" | "curated" | "fitted";   // Phase 7
   selectedSeriesCode: string | null;
   selectedMicroSlug: string | null;
   pendingSource: PendingShockSource | null;
@@ -309,6 +310,7 @@ interface MacroShockState {
   setShock: (code: string, deltaPct: number) => void;
   clearShock: (code: string) => void;
   setHorizon: (months: number) => void;
+  setElasticityMode: (mode: "auto" | "curated" | "fitted") => void;   // Phase 7
   applyTemplate: (scenarioId: string) => void;
   runShock: () => Promise<void>;
   fetchRuns: () => Promise<void>;
@@ -334,6 +336,7 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
   scenarios: [],
   shocks: {},
   horizonMonths: 12,
+  elasticityMode: "auto",
   selectedSeriesCode: null,
   selectedMicroSlug: null,
   pendingSource: null,
@@ -461,6 +464,8 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
 
   setHorizon: (months) => set({ horizonMonths: months }),
 
+  setElasticityMode: (mode) => set({ elasticityMode: mode }),
+
   applyTemplate: (scenarioId) => {
     const tpl = get().scenarios.find((s) => s.id === scenarioId);
     if (!tpl) return;
@@ -472,7 +477,7 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
   },
 
   runShock: async () => {
-    const { shocks, horizonMonths, pendingSource, fetchRuns } = get();
+    const { shocks, horizonMonths, elasticityMode, pendingSource, fetchRuns } = get();
     if (Object.keys(shocks).length === 0) {
       set({ error: "Apply at least one shock before running" });
       return;
@@ -488,6 +493,7 @@ export const useMacroShockStore = create<MacroShockState>((set, get) => ({
       const body: Record<string, unknown> = {
         horizon_months: horizonMonths,
         domain_slug: activeVertical,
+        elasticity_mode: elasticityMode,   // Phase 7 toggle
         generate_narrative: true,
         shocks: Object.fromEntries(
           Object.entries(shocks).map(([code, dp]) => [code, { delta_pct: dp }])
