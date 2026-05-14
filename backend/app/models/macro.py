@@ -44,6 +44,10 @@ class MacroVariable(Base, TimestampMixin):
     code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(128))
     tier: Mapped[int] = mapped_column(Integer)  # 1 = exogenous, 2 = SA macro
+    # Phase 8 — Global / Local scope, orthogonal to tier. Used by the
+    # transmission fitter to pick globals as independents and locals as
+    # regression targets.
+    scope: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
     unit: Mapped[str] = mapped_column(String(32))
     cadence: Mapped[str] = mapped_column(String(16))  # daily | monthly | quarterly
     source_adapter: Mapped[str] = mapped_column(String(128))  # e.g. "yahoo:ZAR=X"

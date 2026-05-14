@@ -55,6 +55,7 @@ class MacroVarOut(BaseModel):
     code: str
     name: str
     tier: int
+    scope: str = "local"   # "global" | "local"  (Phase 8)
     unit: str
     cadence: str
     is_user_shockable: bool
@@ -257,6 +258,7 @@ async def list_macro_variables(
                 code=r.code,
                 name=r.name,
                 tier=r.tier,
+                scope=getattr(r, "scope", "local"),
                 unit=r.unit,
                 cadence=r.cadence,
                 is_user_shockable=shockable_flag,

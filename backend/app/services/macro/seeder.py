@@ -64,9 +64,15 @@ def seed_macro_graph(db: Session) -> dict[str, int]:
             select(MacroVariable).where(MacroVariable.code == v["code"])
         ).scalar_one_or_none()
 
+        scope = v.get("scope", "local")
+        if scope not in ("global", "local"):
+            logger.warning("invalid_macro_scope_defaulting_to_local",
+                           extra={"code": v["code"], "scope_in_yaml": scope})
+            scope = "local"
         if existing:
             existing.name = v["name"]
             existing.tier = v["tier"]
+            existing.scope = scope
             existing.unit = v["unit"]
             existing.cadence = v["cadence"]
             existing.source_adapter = v["source_adapter"]
@@ -78,6 +84,7 @@ def seed_macro_graph(db: Session) -> dict[str, int]:
                 code=v["code"],
                 name=v["name"],
                 tier=v["tier"],
+                scope=scope,
                 unit=v["unit"],
                 cadence=v["cadence"],
                 source_adapter=v["source_adapter"],

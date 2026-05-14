@@ -12,6 +12,7 @@ variables:
   - code: brent_crude
     name: Brent Crude Oil
     tier: 1
+    scope: global
     unit: USD/bbl
     cadence: daily
     source_adapter: yahoo:BZ=F
@@ -24,6 +25,7 @@ variables:
   - code: usd_zar
     name: USD / ZAR Exchange Rate
     tier: 1
+    scope: local
     unit: ZAR per USD
     cadence: daily
     source_adapter: yahoo:ZAR=X
@@ -35,6 +37,7 @@ variables:
   - code: gpr_index
     name: Geopolitical Risk Index (Caldara-Iacoviello)
     tier: 1
+    scope: global
     unit: index
     cadence: monthly
     source_adapter: gpr:GPR
@@ -47,6 +50,7 @@ variables:
   - code: global_reins_index
     name: Global Reinsurance Pricing Index (Guy Carpenter Rate-on-Line)
     tier: 1
+    scope: global
     unit: index (Jan 2010 = 100)
     cadence: quarterly
     source_adapter: manual:guycarp_rol
@@ -59,6 +63,7 @@ variables:
   - code: sarb_repo
     name: SARB Repo Rate
     tier: 1
+    scope: local
     unit: percent
     cadence: monthly
     source_adapter: sarb:repo
@@ -70,6 +75,7 @@ variables:
   - code: sa_house_price_index
     name: SA House Price Index
     tier: 1
+    scope: local
     unit: index
     cadence: monthly
     source_adapter: synthetic_anchored:hpi
@@ -82,6 +88,7 @@ variables:
   - code: sa_cpi_yoy
     name: SA CPI Year-on-Year
     tier: 2
+    scope: local
     unit: percent
     cadence: monthly
     source_adapter: statssa:P0141
@@ -94,6 +101,7 @@ variables:
   - code: sa_repo_rate
     name: SARB Repo Rate
     tier: 2
+    scope: local
     unit: percent
     cadence: monthly
     source_adapter: sarb:MMR001
@@ -105,6 +113,7 @@ variables:
   - code: sa_10y_bond_yield
     name: SA 10-Year Government Bond Yield
     tier: 2
+    scope: local
     unit: percent
     cadence: monthly
     source_adapter: manual:sa_10y_bond_yield
@@ -116,6 +125,7 @@ variables:
   - code: jse_allshare
     name: JSE All-Share Index
     tier: 2
+    scope: local
     unit: index points
     cadence: daily
     source_adapter: yahoo:^J203.JO
@@ -127,6 +137,7 @@ variables:
   - code: jse_insurance
     name: JSE Insurance Sub-Index
     tier: 2
+    scope: local
     unit: index points
     cadence: daily
     source_adapter: yahoo:^J835.JO
@@ -138,6 +149,7 @@ variables:
   - code: sa_unemployment
     name: SA Unemployment Rate (QLFS, official)
     tier: 2
+    scope: local
     unit: percent
     cadence: quarterly
     source_adapter: statssa:P0211
@@ -150,6 +162,7 @@ variables:
   - code: sa_fuel_pump_price
     name: SA Inland 95-Octane Petrol Pump Price
     tier: 2
+    scope: local
     unit: ZAR/litre
     cadence: monthly
     source_adapter: dmre:petrol_95_inland

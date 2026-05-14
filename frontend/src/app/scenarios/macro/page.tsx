@@ -304,10 +304,22 @@ function ShockControlPanel({ onSave }: { onSave: () => void }) {
             <div key={v.code}>
               <div className="mb-1 flex items-baseline justify-between gap-2">
                 <span
-                  className="truncate text-xs font-medium text-foreground"
+                  className="flex min-w-0 items-baseline gap-1.5 text-xs font-medium text-foreground"
                   title={v.name}
                 >
-                  {shortLabel(v.name)}
+                  <span className="truncate">{shortLabel(v.name)}</span>
+                  {/* Phase 8 — Global / Local scope chip. Orthogonal to
+                      the existing tier badge: tier says "primary visible"
+                      vs "computed", scope says "global driver" vs "SA-local
+                      response". A tier-1 driver can be either. */}
+                  {v.scope === "global" && (
+                    <span
+                      className="shrink-0 rounded bg-indigo-500/15 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-300"
+                      title="Global macro — exogenous to South Africa"
+                    >
+                      GLOBAL
+                    </span>
+                  )}
                 </span>
                 <span className="whitespace-nowrap text-[10px] tabular-nums text-muted-foreground">
                   {v.latest_value != null ? fmtNumber(v.latest_value) : "—"} {v.unit}

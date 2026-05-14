@@ -8,6 +8,7 @@ export interface MacroVariable {
   code: string;
   name: string;
   tier: number;
+  scope?: "global" | "local";   // Phase 8 — orthogonal to tier
   unit: string;
   cadence: string;
   is_user_shockable: boolean;
