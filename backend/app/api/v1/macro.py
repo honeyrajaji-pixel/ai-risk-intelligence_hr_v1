@@ -908,6 +908,11 @@ async def create_shock_scenario(
 
 class ShockRunRequestExtended(ShockRunRequest):
     generate_narrative: bool = True
+    # When true, pre-seed the simulator with a "regime anchor" delta for every
+    # MEV: shift its t=0 value to the historical avg of observations whose own
+    # quintile matches the current news-severity quintile. User-specified
+    # shocks on a given MEV take precedence over the regime pre-shock.
+    apply_regime_anchor: bool = False
 
 
 @shock_router.post("/run", response_model=ShockRunOut)
@@ -927,8 +932,26 @@ async def run_shock_endpoint(
     from app.core.database import SyncSessionLocal
     from app.services.macro.narrator import generate_narrative
     from app.services.macro.simulator import run_shock
+    from app.services.macro.severity_regime import (
+        compute_severity_regime,
+        get_all_anchors,
+    )
 
     shocks_dict = {k: v.model_dump(exclude_none=True) for k, v in payload.shocks.items()}
+
+    if payload.apply_regime_anchor:
+        regime = await compute_severity_regime(db)
+        if regime is not None:
+            anchors = await get_all_anchors(db, regime)
+            for a in anchors:
+                if a.mev_code in shocks_dict:
+                    continue  # user shock wins
+                if a.anchored_value is None or a.latest_value in (None, 0):
+                    continue
+                delta_pct = (a.anchored_value - a.latest_value) / a.latest_value * 100.0
+                if abs(delta_pct) < 1e-3:
+                    continue
+                shocks_dict[a.mev_code] = {"delta_pct": round(delta_pct, 4)}
 
     def _run() -> dict:
         sdb = SyncSessionLocal()
@@ -1373,3 +1396,71 @@ async def get_shock_run(run_id: UUID, db: AsyncSession = Depends(get_db)):
         source_type=row.source_type,
         source_snapshot_json=row.source_snapshot_json,
     )
+
+
+# ---------------------------------------------------------------------------
+# Severity-regime conditioned MEV anchors
+# ---------------------------------------------------------------------------
+
+class SeverityRegimeOut(BaseModel):
+    current_bin: int
+    trailing_mean_severity: float
+    severity_cut_points: list[float]
+    n_severity_obs: int
+    as_of: str
+
+
+class MEVAnchorOut(BaseModel):
+    mev_code: str
+    current_bin: int
+    anchored_value: float | None
+    latest_value: float | None
+    delta_pct: float | None
+    n_matched: int
+
+
+@macro_router.get("/regime", response_model=SeverityRegimeOut)
+async def get_severity_regime_endpoint(db: AsyncSession = Depends(get_db)):
+    """Current news-severity quintile (1=calm, 5=stressed) derived from the
+    trailing-30-day mean of `risk_items.severity` placed into the quintile
+    cut-points fitted over the full monthly severity history."""
+    from app.services.macro.severity_regime import compute_severity_regime
+
+    regime = await compute_severity_regime(db)
+    if regime is None:
+        raise HTTPException(404, "No severity history yet — ingest signals first.")
+    return SeverityRegimeOut(
+        current_bin=regime.current_bin,
+        trailing_mean_severity=regime.trailing_mean_severity,
+        severity_cut_points=regime.severity_cut_points,
+        n_severity_obs=regime.n_severity_obs,
+        as_of=regime.as_of.isoformat(),
+    )
+
+
+@macro_router.get("/regime/anchors", response_model=list[MEVAnchorOut])
+async def get_regime_anchors_endpoint(db: AsyncSession = Depends(get_db)):
+    """Per-MEV regime-anchored baseline: simple avg of historical observations
+    whose own quintile equals the current severity quintile. Used as the t=0
+    starting point when `POST /shock/run` is called with
+    `apply_regime_anchor: true`."""
+    from app.services.macro.severity_regime import (
+        compute_severity_regime,
+        get_all_anchors,
+    )
+
+    regime = await compute_severity_regime(db)
+    if regime is None:
+        raise HTTPException(404, "No severity history yet — ingest signals first.")
+    anchors = await get_all_anchors(db, regime)
+    out = []
+    for a in anchors:
+        dpct = None
+        if a.anchored_value is not None and a.latest_value not in (None, 0):
+            dpct = round((a.anchored_value - a.latest_value) / a.latest_value * 100.0, 3)
+        out.append(MEVAnchorOut(
+            mev_code=a.mev_code, current_bin=a.current_bin,
+            anchored_value=a.anchored_value, latest_value=a.latest_value,
+            delta_pct=dpct, n_matched=a.n_matched,
+        ))
+    return out
